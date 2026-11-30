@@ -2373,6 +2373,39 @@ try {
   assert.equal(await page.locator('#diagram svg[data-arch-syntax]').count(),0);
   assert.equal(await page.locator('#export-svg').isDisabled(),false);
 
+  const treeConflictSource = `architecture "Process map" {
+    model {
+      service localwork "Local work"
+      service trust "Trust"
+      service c3 "C3"
+      relation localLink localwork -> c3 "Local input"
+      relation trustLink trust -> c3 "Trust input"
+    }
+    view processmap "Process map" { diagram tree }
+  }`;
+  await page.locator('#source').fill(treeConflictSource);
+  const treePreview = page.locator('#diagram svg[data-arch-layout]');
+  await treePreview.waitFor();
+  assert.equal(await treePreview.locator('[data-node="c3"][data-tree-conflict="child"]').count(),1);
+  assert.equal(await treePreview.locator('[data-tree-conflict="parent-link"]').count(),2);
+  assert.match(await page.locator('#render-status').textContent(),/Diagnostic preview/);
+  assert.equal(await page.locator('#error').isVisible(),false);
+  await page.locator('#open-dashboard').click();
+  const treeDashboard = page.getByRole('dialog',{name:'Architecture dashboard',exact:true});
+  await treeDashboard.locator('svg[data-arch-layout]').waitFor();
+  await treeDashboard.locator(diagnosticLink('diagrams tree')).click();
+  const treeHelp = page.getByRole('dialog',{name:'Architecture help',exact:true});
+  await treeHelp.getByText('parentDirection',{exact:true}).first().waitFor();
+  await treeHelp.getByRole('button',{name:'Close help',exact:true}).click();
+  await treeHelp.waitFor({state:'detached'});
+  await page.keyboard.press('Escape');
+  await treeDashboard.waitFor({state:'hidden'});
+  await page.locator('#source').fill(treeConflictSource.replace('diagram tree','diagram tree { parentDirection target }'));
+  await treePreview.waitFor({state:'detached'});
+  assert.equal(await page.locator('#diagram [data-node="c3"]').count(),1);
+  assert.equal(await page.locator('#diagram [data-tree-conflict]').count(),0);
+  console.log('✓ Studio and Dashboard show multiple tree parents and clear the diagnostic after correcting parentDirection');
+
   const equipmentSource = `architecture "Equipment" {
     config {profile naf41-uaf validation draft}
     model {

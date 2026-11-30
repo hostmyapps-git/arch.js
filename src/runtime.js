@@ -7,7 +7,7 @@ import { escape } from './svg-values.js';
 import { checkPresentationMode, selectedViewIds } from './view-selection.js';
 import { stackViews, viewsSVG } from './multi-view.js';
 import { isJSONDocument } from './json.js';
-import { withValidationNotices, withSyntaxNotices, noticesSVG } from './validation-mode.js';
+import { withValidationNotices, withSyntaxNotices, withLayoutNotices, noticesSVG } from './validation-mode.js';
 import { syntaxDiagnostics } from './syntax-recovery.js';
 import { createDiagnosticHelpLink, rememberDiagnosticProfile } from './diagnostic-help.js';
 
@@ -50,7 +50,7 @@ export function createRuntime({
       sourceDiagnostics = [...sourceDiagnostics, ...[...visibleViews].flatMap(id => document.omittedByView.get(id) ?? [])]
         .sort((a, b) => a.line - b.line || a.column - b.column);
     }
-    const rendered = withSyntaxNotices(validated, sourceDiagnostics);
+    const rendered = withSyntaxNotices(withLayoutNotices(validated), sourceDiagnostics);
     if (document.mode === 'draft') rememberDraftDetails?.(rendered, showValidation === false ? [] : diagnostics);
     return rememberDiagnosticProfile(rendered, document.profile);
   }
@@ -75,7 +75,7 @@ export function createRuntime({
   }
 
   function renderGraph(graph, options) {
-    if (graph.kind === 'notices' || graph.kind === 'syntax-notices') return noticesSVG(graph, renderGraph, options);
+    if (graph.kind === 'notices' || graph.kind === 'syntax-notices' || graph.kind === 'layout-notices') return noticesSVG(graph, renderGraph, options);
     if (graph.kind === 'help') return renderHelp(graph, options);
     if (graph.kind === 'views') return viewsSVG(graph, options);
     return toSVG(graph, options);

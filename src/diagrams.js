@@ -2,7 +2,7 @@ import { escape as esc } from './svg-values.js';
 import { ArchError } from './errors.js';
 import { matches } from './profiles.js';
 import { composite, contrast, foreground, normalizeColor, DEFAULT_BACKGROUND_OPACITY } from './colors.js';
-import {treeStructure,validateTreeOptions,TREE_OPTIONS} from './tree.js';
+import {validateTreeStructure,validateTreeOptions,TREE_OPTIONS} from './tree.js';
 import {validatePropertyFields,nodeProperties} from './property-fields.js';
 import {positionClassCards} from './class-placement.js';
 import {sequenceProjection,drawSequence} from './sequence.js';
@@ -89,7 +89,7 @@ export function diagramMembership(profile,view,display,semantic) {
   return display;
 }
 
-export function validateDiagramView(profile, view, graph) {
+export function validateDiagramView(profile, view, graph, reportTreeConflict) {
   const c=view.diagram ?? {type:'connected'}, type=c.type;
   const grid = isGridDiagram(type,profile);
   const gridLayout = grid ? gridDefinition(type,profile) : undefined;
@@ -191,7 +191,7 @@ export function validateDiagramView(profile, view, graph) {
   }
   if(type==='tree') {
     validateTreeOptions(c,profile,view);
-    treeStructure(display.nodes, display.edges, profile, view);
+    validateTreeStructure(display.nodes,display.edges,profile,view,reportTreeConflict);
   }
   if(c.initial&&!ids.has(c.initial)) fail('initial is not visible',view);
   if(type==='sequence') {

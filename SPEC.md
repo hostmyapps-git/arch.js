@@ -1264,6 +1264,12 @@ verschachtelten Boxen. Zyklen, Selbstkanten, mehrere Eltern, parallele und
 bidirektionale Hierarchiekanten sind Fehler. Keine neuen Abhängigkeiten und
 keine rekursive Layouttraversierung: 1.000 Ebenen werden unterstützt.
 
+Für azyklische Hierarchien mit mehreren Eltern zeigen die Renderfunktionen
+eine Diagnosevorschau mit einer Karte je Knoten auf Ebenen und
+hervorgehobenen Elternkanten. `parse()` und `validate()` melden den
+Konflikt weiterhin als Fehler. Die Vorschau gilt auch für benannte und
+eingebettete Trees.
+
 Connected-Views unterstützen benannte `tree ID { nodes [ID, …] direction up }`
 als unsichtbare Layoutgruppen. AST: `view.trees`; JSON-Quelle: View-`tree` nach ID.
 `src/tree-groups.js` prüft Mitgliedschaft/Optionen; `src/geometry.js` integriert

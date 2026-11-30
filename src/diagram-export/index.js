@@ -41,6 +41,8 @@ export async function diagramFile(graph, format, renderGraph, options) {
     const data = await svgImageEmbedder(options)(renderGraph(graph,options));
     return {name:`${name}.${extension}`,mimeType,data};
   }
+  if (graph.layoutDiagnostics?.length)
+    throw new ArchError('Resolve the tree layout errors before exporting an editable diagram', {help:'@help diagrams tree'},'ARCH_DIAGRAM_EXPORT');
   if (content.kind==='help') throw new ArchError('Choose a diagram view to export',{},'ARCH_DIAGRAM_EXPORT');
   const {bake} = imageBaker(options);
   const scenes = [];

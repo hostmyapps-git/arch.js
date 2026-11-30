@@ -1,7 +1,7 @@
 import {ArchError} from './errors.js';
-import {treeStructure,validateTreeOptions,TREE_OPTIONS} from './tree.js';
+import {validateTreeStructure,validateTreeOptions,TREE_OPTIONS} from './tree.js';
 
-export function validateTreeGroups(profile,view,graph) {
+export function validateTreeGroups(profile,view,graph,reportTreeConflict) {
   if(view.trees===undefined)return;
   const fail=message=>{throw new ArchError(`View ${view.id}: ${message}`,view.loc,'ARCH_VALIDATION');};
   if((view.diagram?.type??'connected')!=='connected')fail('Named tree groups require the connected renderer');
@@ -27,6 +27,7 @@ export function validateTreeGroups(profile,view,graph) {
     }
     if(view.places[id]?.size)fail(`Tree group ${id} has automatic dimensions; place does not accept size`);
     const shown=new Set(tree.nodes.filter(n=>display.ids.has(n)));
-    treeStructure(display.nodes.filter(n=>shown.has(n.id)), display.edges.filter(e=>shown.has(e.source)&&shown.has(e.target)), profile, {...view,diagram:tree});
+    validateTreeStructure(display.nodes.filter(n=>shown.has(n.id)), display.edges.filter(e=>shown.has(e.source)&&shown.has(e.target)),
+      profile, {...view,diagram:tree,loc:tree.loc ?? view.loc},reportTreeConflict,id);
   }
 }

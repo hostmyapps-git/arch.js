@@ -138,7 +138,12 @@ Hierarchie-Elternteil. Selbstkanten, Zyklen, parallele Hierarchiekanten und
 bidirektionale Beziehungen sind Strukturfehler, auch im Entwurfsmodus. Für
 Mehrfachvererbung/Querbeziehungen dient `connected`; alternativ begrenzen
 `relations`, `include`/`exclude` oder `display none` die sichtbare Hierarchie.
-Fachliche Modell-/Viewpoint-Regeln bleiben unverändert aktiv.
+Sind mehrere Eltern der einzige Strukturfehler, zeigt die Diagnosevorschau
+das Kind und alle zugehörigen Elternkanten hervorgehoben. Die Meldung nennt
+die IDs der Kanten und verlinkt die Hilfe zu `parentDirection`. Das gilt
+auch für benannte Tree-Gruppen. `validate()` meldet den Konflikt weiterhin
+als Fehler. SVG- und HTML-Ausgaben können die Diagnosevorschau enthalten.
+Für editierbare Diagrammexporte muss die Hierarchie zuerst korrigiert werden.
 
 Auch das C2-Beispiel von S.91 besitzt eine Baumstruktur: EnterprisePhase →
 EnterpriseVision → Goals/Capability. [naf41-enterprise-vision.arch](examples/naf41-enterprise-vision.arch)

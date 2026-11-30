@@ -41,16 +41,24 @@ export function withSyntaxNotices(graph, diagnostics) {
   if (!diagnostics.length) return graph;
   return withNotices(graph, diagnostics, {kind:'syntax-notices', syntaxDiagnostics:diagnostics});
 }
+export function withLayoutNotices(graph) {
+  const issues = graph.layoutDiagnostics ?? [...new Set(graph.layouts?.flatMap(view=>view.layoutDiagnostics ?? []))];
+  if (!issues.length) return graph;
+  return withNotices(graph, issues, {kind:'layout-notices', layoutDiagnostics:issues});
+}
 function withNotices(graph, notices, fields) {
   const width=Math.max(420,graph.bounds.width),columns=Math.max(20,Math.floor((width-56)/7));
-  const visible = fields.kind === 'syntax-notices' ? notices.slice(0, 20) : notices;
+  const visible = fields.kind === 'notices' ? notices : notices.slice(0, 20);
   const rows=[], noticeHelp=Object.create(null);
   const legend = [];
+  if (fields.kind === 'layout-notices') rows.push(...wrap('Highlighted cards have multiple parents. Highlighted links connect them to those parents.',columns));
   if (notices.some(d=>d.mappingStatus==='review')) legend.push('? = mapping not modeled');
   if (notices.some(d=>d.mappingStatus==='hidden')) legend.push('! = required mapping hidden');
   if (legend.length) rows.push(...wrap(legend.join('; ')+'.',columns));
   visible.forEach((d,index)=>{
-    const lines = wrap(`${index+1}. ${d.message}${d.path?` [${d.path}]`:d.line?` (line ${d.line}, column ${d.column})`:''}`,columns);
+    // Layout errors already carry their source location in the ArchError message.
+    const location = fields.kind === 'layout-notices' ? '' : d.path?` [${d.path}]`:d.line?` (line ${d.line}, column ${d.column})`:'';
+    const lines = wrap(`${index+1}. ${d.message}${location}`,columns);
     if (d.kind === 'relationship' && d.candidates?.length) {
       lines.push('   Suggested relationship types');
       for (const type of d.candidates) lines.push(...wrap(`     type ${type}`, columns));
@@ -80,17 +88,18 @@ export function noticesSVG(graph,renderContent,options={}) {
       ? 'transparent' : graph.backgroundColor
     : graph.view.backgroundColor;
   const canvas = viewBackground(background,theme);
-  const syntax = graph.kind === 'syntax-notices', mode = graph.validationMode ?? 'draft';
-  const [fill, stroke, fg] = syntax
+  const syntax = graph.kind === 'syntax-notices', layout = graph.kind === 'layout-notices', mode = graph.validationMode ?? 'draft';
+  const [fill, stroke, fg] = syntax || layout
     ? dark ? ['#450a0a','#f87171','#fecaca'] : ['#fef2f2','#dc2626','#7f1d1d']
     : dark ? ['#422006','#a16207','#fde68a'] : ['#fffbeb','#f59e0b','#78350f'];
-  const mappingReview = !syntax && graph.diagnostics.every(issue => issue.mappingStatus==='review');
-  const groupLabel = syntax ? sourceErrorLabel(graph.syntaxDiagnostics) : mappingReview ? 'Mapping review' : 'Validation notices';
+  const mappingReview = !syntax && !layout && graph.diagnostics.every(issue => issue.mappingStatus==='review');
+  const groupLabel = layout ? 'Layout errors' : syntax ? sourceErrorLabel(graph.syntaxDiagnostics) : mappingReview ? 'Mapping review' : 'Validation notices';
   const heading = syntax ? `${groupLabel} — partial preview (${graph.syntaxDiagnostics.length})`
+    : layout ? `Tree layout — diagnostic preview (${graph.layoutDiagnostics.length})`
     : mappingReview ? `Mapping review — ${graph.diagnostics.length} ${graph.diagnostics.length===1?'item':'items'}`
     : `${mode==='draft'?'Draft':'Review'} — ${graph.diagnostics.length} validation notices`;
-  const marker = syntax ? 'data-arch-syntax="true"' : `data-arch-validation="${mode}"`;
-  const className = syntax ? 'arch-syntax-notice' : 'arch-validation-notice';
+  const marker = layout ? 'data-arch-layout="true"' : syntax ? 'data-arch-syntax="true"' : `data-arch-validation="${mode}"`;
+  const className = layout ? 'arch-layout-notice' : syntax ? 'arch-syntax-notice' : 'arch-validation-notice';
   const {width,height}=graph.bounds,y=graph.content.bounds.height+24;
   const content=renderContent(graph.content,options).replace(/^<svg\b/,'<svg x="0" y="0"');
   const rows=graph.noticeRows.map((text,index)=>{

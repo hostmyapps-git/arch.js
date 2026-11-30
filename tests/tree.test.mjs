@@ -146,6 +146,83 @@ test('true-tree validation rejects ambiguous parents, parallel links, cycles, se
   ])assert.match(arch.validate(text,{validation:'draft'}).diagnostics[0].message,pattern,text);
 });
 
+const multipleParents = `service localwork "Local work" service trust "Trust" service c3 "C3"
+  service finish "Finish"
+  relation fromTrust trust -> c3 "Trust input"
+  relation fromLocal localwork -> c3 "Local input"
+  relation next c3 -> finish "Continue"`;
+
+test('a tree with multiple parents renders a diagnostic preview with all links and keeps strict validation',async()=>{
+  const source = doc(multipleParents);
+  assert.equal(arch.validate(source).valid,false);
+  assert.throws(()=>arch.parse(source),{code:'ARCH_TREE_MULTIPLE_PARENTS'});
+  const model = arch.parsePreview(source);
+  const before = JSON.stringify(model);
+  for (const direction of ['down','up','left','right']) {
+    const text=doc(multipleParents,`direction ${direction} sharePath all`);
+    const {graph,svg}=arch.renderDiagram(text,{showValidation:false});
+    assert.equal(graph.kind,'layout-notices');
+    assert.equal(graph.layoutDiagnostics[0].elementId,'c3');
+    assert.match(graph.layoutDiagnostics[0].message,/trust, localwork.*fromTrust, fromLocal/);
+    assert.deepEqual(graph.nodes.filter(node=>node.treeConflict).map(node=>node.id),['c3']);
+    const parents=graph.edges.filter(edge=>edge.treeConflict);
+    assert.deepEqual(parents.map(edge=>edge.id),['fromTrust','fromLocal']);
+    assert.notDeepEqual(parents[0].points.at(-1),parents[1].points.at(-1));
+    assert.equal(graph.nodes.find(node=>node.id==='c3').treeDepth,1);
+    assert.equal(graph.nodes.find(node=>node.id==='c3').treeParent,null);
+    assert.equal(graph.sharedPaths,undefined);
+    assert.match(svg,/data-arch-layout="true"/);
+    assert.match(svg,/data-arch-diagnostic-help="diagrams tree"/);
+    assert.match(svg,/data-node="c3" data-tree-conflict="child"/);
+    assert.match(svg,/data-edge="fromTrust" data-tree-conflict="parent-link"/);
+    validBounds(graph.content);
+  }
+  assert.deepEqual(arch.layout(model).layoutDiagnostics,arch.layout(source).layoutDiagnostics);
+  assert.equal(JSON.stringify(model),before);
+  assert.match((await arch.exportDiagram(source,'svg')).data,/Tree layout — diagnostic preview/);
+  await assert.rejects(arch.exportDiagram(source,'drawio'),/Resolve the tree layout errors/);
+  const fixed=doc(multipleParents,'parentDirection target');
+  assert.equal(arch.validate(fixed).valid,true);
+  assert.doesNotMatch(arch.renderToString(fixed),/data-(?:tree-conflict|arch-layout)/);
+});
+
+test('tree diagnostics follow named groups and embedded views without obscuring other selected views',()=>{
+  const source=`architecture "Trees" {
+    config { views all }
+    model {${multipleParents}
+      relation upstream localwork -> trust "Upstream"
+    }
+    view good "Connected" {}
+    view grouped "Grouped" {
+      tree hierarchy { nodes localwork, trust, c3, finish direction left }
+      place hierarchy at (100, 50)
+      route fromLocal { from left to right curve straight }
+    }
+    view host "Embedded" { embed grouped as group { frame true } }
+  }`;
+  const {graph,svg}=arch.renderDiagram(source);
+  assert.equal(graph.layoutDiagnostics.length,1);
+  assert.match(graph.layoutDiagnostics[0].message,/View grouped: Tree group hierarchy/);
+  const [good,grouped,host]=graph.layouts;
+  assert.equal(good.layoutDiagnostics,undefined);
+  for (const layout of [grouped,host]) {
+    assert.equal(layout.nodes.find(node=>node.id==='c3').treeDepth,2);
+    assert.deepEqual(layout.edges.filter(edge=>edge.treeConflict).map(edge=>edge.id),['fromTrust','fromLocal']);
+    validBounds(layout);
+  }
+  assert.match(svg,/data-arch-view="good"/);
+  assert.match(svg,/data-arch-view="host"/);
+  const report=arch.architectureReport(source,{validation:'strict',checkRendering:true});
+  assert.equal(report.diagnostics.length,1);
+  assert.equal(report.diagnostics[0].severity,'error');
+  assert.equal(report.views.find(view=>view.id==='host').error,undefined);
+  const html=arch.renderDashboardToHTML(source);
+  const {previews}=JSON.parse(html.match(/id="model">([^]*?)<\/script>/)[1]).report;
+  assert.match(previews.grouped.svg,/Tree layout — diagnostic preview/);
+  assert.match(previews.host.svg,/Tree layout — diagnostic preview/);
+  assert.doesNotMatch(previews.good.svg,/Tree layout — diagnostic preview/);
+});
+
 test('asymmetric subtrees and variable card sizes have no overlaps, aligned ranks and centered parents in both orientations',()=>{
   const body='service r "Root" service a "A" service b "B" service c "C" service a1 "A1" service a2 "A2" service a3 "A3" service b1 "B1" relation ra r -> a "A" relation rb r -> b "B" relation rc r -> c "C" relation aa a -> a1 "First" relation ab a -> a2 "Second" relation ac a -> a3 "Third" relation ba b -> b1 "Child"';
   const styles='style a {width 400 height 180 fontSize 22} style b {width 160 height 120 iconPosition bottom} style a2 {fontSize 28 width 190}';

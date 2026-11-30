@@ -34,11 +34,12 @@ export function validatePreviewModel(model, options, profile, sharedChecks) {
   return validateModel(model, options, profile, {
     partialModel: hasOmittedModelDeclarations(model),
     recoverViewpoints: options.syntaxRecovery !== false && isPreviewRecoveryEnabled(model),
+    previewTreeConflicts: true,
     sharedChecks
   });
 }
 
-export function validateModel(model, options = {}, profile, {partialModel, recoverViewpoints, sharedChecks} = {}) {
+export function validateModel(model, options = {}, profile, {partialModel, recoverViewpoints, previewTreeConflicts, sharedChecks} = {}) {
   if (!model || !Array.isArray(model.nodes) || !Array.isArray(model.edges) || !Array.isArray(model.views) || !model.views.length)
     fail('Invalid model; use parse(source)');
   checkPresentationMode(model.config?.presentation, model.config?.loc);
@@ -178,8 +179,10 @@ export function validateModel(model, options = {}, profile, {partialModel, recov
     if (authoredView.meta !== undefined) continue;
     const view = expandRelativePlacements(authoredView);
     if (view !== authoredView) views.set(view.id, view);
-    validateTreeGroups(profile, view, graph);
-    const statePlacement=validateDiagramView(profile, view, graph);
+    const layoutDiagnostics = [];
+    const reportTreeConflict = previewTreeConflicts ? issue => layoutDiagnostics.push(issue) : undefined;
+    validateTreeGroups(profile, view, graph, reportTreeConflict);
+    const statePlacement=validateDiagramView(profile, view, graph, reportTreeConflict);
     const presentation = view.embeddings || Object.values(view.routes).some(route => route.source !== undefined || route.target !== undefined)
       ? bindPresentation(graph, profile, view, getCatalog(view)) : null;
     const styles = styleExpressionPlan(graph, profile, view, presentation);
@@ -187,7 +190,7 @@ export function validateModel(model, options = {}, profile, {partialModel, recov
       ? validateClassPlacement(profile, view, graph)
       : view.diagram?.type === 'state' ? null : placementPlan(graph, profile, view, false, presentation);
     const routeReferences = view.diagram?.type === 'state' ? null : viaReferences(graph, profile, view, presentation);
-    plans.set(view.id, { styles, placement, routeReferences, presentation, statePlacement });
+    plans.set(view.id, { styles, placement, routeReferences, presentation, statePlacement, layoutDiagnostics });
   }
   return { model, profile, mode, diagnostics, views, graph, plans, omittedByView };
 }

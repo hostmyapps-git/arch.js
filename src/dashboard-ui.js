@@ -164,6 +164,12 @@ export function dashboardUI(root, report, options = {}) {
   const sourceError = create('p','ad-empty');
   sourcePane.append(sourceBar,sourceScroll,sourceError);
   const openFromDiagram = event => {
+    const diagnostic = event.target.closest?.('[data-arch-diagnostic-help]');
+    if (diagnostic && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      (options.onHelp ?? openHelp)(diagnostic.dataset.archDiagnosticHelp);
+      return;
+    }
     const item = diagramItems.get(event.target.closest?.(glyphSelector));
     if (item?.kind==='views') openView(item.id);
     else if (item) openItem(item.kind,item.id);

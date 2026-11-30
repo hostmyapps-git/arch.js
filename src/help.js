@@ -372,6 +372,7 @@ export function helpContent(model, options = {}) {
         'sharePath: none (default), stereotypes (same exact relationship type) or all (compatible types/styles). Shared paths preserve logical relationships and individual labels; incompatible styles or obstructed corridors remain separate.',
         'Node styles, icons, visibility and minimum sizes work as in connected views. Packages are flat cards; containment is not the hierarchy.',
         'A visible node has at most one hierarchy parent; cycles, self-links, parallel hierarchy links and bidirectional links are errors. Use relations/include/exclude/display none to select a tree, or diagram connected for multiple inheritance.',
+        'If a node has multiple parents, the diagnostic preview highlights the child and all of its parent links. Check parentDirection to see which relationship endpoint should be the parent. The same preview appears for named tree groups.',
         'For mixed layouts use tree ID { nodes [a, b, c] direction up } inside a connected view. External nodes remain visible and can be positioned separately; see @help views.'],
       sequence: ['participants/messages: ordered lists of node/edge IDs. Profiles may mark relation types with sequenceMessage true; automatic selection then uses those messages and their endpoint lifelines.',
         'With showContext true, a relationship type with sequenceContext above can draw its context card above the source lifeline. Shared context cards stay in the side area.',

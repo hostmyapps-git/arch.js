@@ -253,6 +253,7 @@
       }
       const { graph, svg } = arch.renderDiagram(active, options);
       const sourceErrors = graph.syntaxDiagnostics?.length ?? 0;
+      const layoutErrors = graph.layoutDiagnostics?.length ?? 0;
       // Only commit UI state after the complete render succeeds.
       model = next; viewId = selected; viewOverride = explicit; bounds = graph.bounds; lastSvg = svg;
       $('profile-info').innerHTML = '<span class="live-dot"></span>';
@@ -283,13 +284,19 @@
       if (sourceErrors) {
         $('render-status').textContent = `Partial preview · ${sourceErrors} source ${sourceErrors === 1 ? 'error' : 'errors'}`;
         source.setAttribute('aria-invalid', 'true');
+      } else if (layoutErrors) {
+        $('render-status').textContent = `Diagnostic preview · ${layoutErrors} tree layout ${layoutErrors === 1 ? 'error' : 'errors'}`;
+        source.setAttribute('aria-invalid', 'true');
       } else {
         $('render-status').innerHTML = `<span class="live-dot"></span> Rendered in ${Math.max(1, Math.round(performance.now() - started))} ms`;
         source.removeAttribute('aria-invalid');
       }
       $('error').hidden = true;
       $('export-svg').disabled = Boolean(sourceErrors);
-      exportButtons.forEach(button => { button.disabled = Boolean(sourceErrors) || graph.kind === 'help'; });
+      exportButtons.forEach(button => {
+        const editableDiagram = ['drawio','vsdx','excalidraw'].includes(button.dataset.studioExport);
+        button.disabled = Boolean(sourceErrors || layoutErrors && editableDiagram) || graph.kind === 'help';
+      });
       if (resetFit) fit(); else setZoom(zoom);
       const wantsDashboard = next.kind !== 'help' && next.config?.presentation === 'dashboard';
       if (wantsDashboard && !configuredDashboardShown) openDashboard();

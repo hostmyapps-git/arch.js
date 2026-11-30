@@ -19,6 +19,7 @@ let iconSerial = 0;
 const accents = { person: '#64748b', system: '#4f46e5', application: '#6366f1', service: '#0d9488',
   component: '#8b5cf6', database: '#d97706', queue: '#db8b22', interface: '#0891b2',
   capability: '#9333ea', process: '#0284c7', artifact: '#64748b', node: '#475569', package: '#64748b' };
+const conflictInk = dark => dark ? '#f87171' : '#b91c1c';
 
 function iconMarkup(name, x, y, size, loc, scope = `arch-icon-${++iconSerial}`) {
   const icon = getIcon(name, loc), scale = size / Math.max(icon.width, icon.height);
@@ -55,10 +56,12 @@ function nodeMarkup(node, palette, prefix, backdrop = palette.bg, iconScope = pr
   }
   const fillOpacity = node.backgroundColor || node.opacity !== undefined ? ` fill-opacity="${num(opacity)}"` : '';
   const title = `<title>${escape(node.title)} — ${escape(node.type)}${node.stereotype && node.stereotype !== node.type ? ` [${escape(node.stereotype)}]` : ''}${node.modelId ? ` [ID: ${escape(node.modelId)}]` : ''}${node.description ? `: ${escape(node.description)}` : ''}</title>`;
-  const attrs = `data-node="${escape(node.id)}"${node.modelId ? ` data-model-id="${escape(node.modelId)}"` : ''} data-type="${escape(node.type)}" data-template="${node.template}" data-icon-position="${node.iconPosition??(node.display==='logo'?'center':'left')}" transform="translate(${num(node.x)} ${num(node.y)})"`;
+  const conflict = node.treeConflict;
+  const outline = conflict ? `<rect ${cardRect} rx="${Math.min(12,h/2)}" fill="none" stroke="${conflictInk(palette.dark)}" stroke-width="2.5" pointer-events="none" aria-hidden="true"/>` : '';
+  const attrs = `data-node="${escape(node.id)}"${conflict?' data-tree-conflict="child"':''}${node.modelId ? ` data-model-id="${escape(node.modelId)}"` : ''} data-type="${escape(node.type)}" data-template="${node.template}" data-icon-position="${node.iconPosition??(node.display==='logo'?'center':'left')}" transform="translate(${num(node.x)} ${num(node.y)})"`;
   if (node.template==='junction') {
     const fill=node.attributes?.kind==='or'?palette.bg:palette.text;
-    return `<g class="arch-node" ${attrs}>${title}<circle cx="${num(w/2)}" cy="${num(h/2)}" r="${num(Math.min(w,h)/2-1)}" fill="${fill}" stroke="${palette.text}" stroke-width="2"/></g>`;
+    return `<g class="arch-node" ${attrs}>${title}<circle cx="${num(w/2)}" cy="${num(h/2)}" r="${num(Math.min(w,h)/2-1)}" fill="${fill}" stroke="${conflict?conflictInk(palette.dark):palette.text}" stroke-width="2"/></g>`;
   }
   const iconName = node.icon ?? defaultIcon(node.template);
   if (node.display === 'logo') {
@@ -71,7 +74,7 @@ function nodeMarkup(node, palette, prefix, backdrop = palette.bg, iconScope = pr
       logo=`<g color="${accent}">${iconMarkup(iconName,x,y,Math.max(width,height),node.loc,`${iconScope}-${node.id}-logo`)}</g>`;
     }
     return `<g class="arch-node" ${attrs} data-display="logo" tabindex="0" role="group" aria-label="${escape(`${node.title}, ${node.type}`)}">${title}
-      <g filter="url(#${prefix}-shadow)"><rect ${cardRect} rx="13" fill="${palette.card}"${fillOpacity} stroke="${palette.border}"/></g>${background(`<rect ${cardRect} rx="13"/>`)}${logo}</g>`;
+      <g filter="url(#${prefix}-shadow)"><rect ${cardRect} rx="13" fill="${palette.card}"${fillOpacity} stroke="${palette.border}"/></g>${background(`<rect ${cardRect} rx="13"/>`)}${logo}${outline}</g>`;
   }
   const iconBox=node.iconBox;
   let nodeIcon='';
@@ -126,7 +129,7 @@ function nodeMarkup(node, palette, prefix, backdrop = palette.bg, iconScope = pr
     ${node.titleLines.length?linesMarkup(node.titleLines, 20, fonts.titleY, fonts.title, palette.text, 650, fonts.titleLeading):""}
     ${node.descLines.length?linesMarkup(node.descLines, 20, fonts.descriptionY, fonts.description, palette.muted, 400, fonts.descriptionLeading):""}
     ${node.technologyLines.length?linesMarkup(node.technologyLines, 20, fonts.technologyY, fonts.technology, accent, 500, fonts.technologyLeading):""}
-    ${propertyMarkup()}
+    ${propertyMarkup()}${outline}
   </g>`;
 }
 
@@ -183,7 +186,7 @@ function renderSVG(graph, options = {}) {
   };
   const bridges=crossingBridges(graph,trace);
   const pathFor=edge=>bridges.get(edge)?.d??edge.drawD??edge.d;
-  const stroke=edge=>edge.color??palette.edge;
+  const stroke=edge=>edge.treeConflict?conflictInk(palette.dark):edge.color??palette.edge;
   const overlaps=dashedOverlaps([...(graph.sharedPaths??[]),...graph.edges],stroke,pathFor,trace,bridges);
   const maskDefinitions=[];
   const startMarkers={composition:'diamond',aggregation:'open-diamond',assignment:'dot'};
@@ -194,11 +197,12 @@ function renderSVG(graph, options = {}) {
     const startKind=edge.direction==='both'||access==='read'||access==='readWrite'?'arrow':startMarkers[edge.style];
     const endKind=edge.direction==='both'||(edge.style==='association'&&edge.attributes?.directed===true)
       ||access==='write'||access==='readWrite'||!Object.hasOwn(endMarkers,edge.style)?'arrow':endMarkers[edge.style];
-    const start=startKind?` marker-start="url(#${marker(startKind,edge.color)})"`:'';
-    const end=endKind?` marker-end="url(#${marker(endKind,edge.color)})"`:'';
+    const color=stroke(edge);
+    const start=startKind?` marker-start="url(#${marker(startKind,color)})"`:'';
+    const end=endKind?` marker-end="url(#${marker(endKind,color)})"`:'';
     const markers=`${edge.drawStart===false?'':start}${edge.drawEnd===false?'':end}`;
-    const d=pathFor(edge), path=`<path d="${escape(d)}" fill="none"`, width=edge.width??1.5;
-    const line=`${path} stroke="${stroke(edge)}" stroke-width="${num(width)}" stroke-linejoin="round"${dashAttribute(edge)}`;
+    const d=pathFor(edge), path=`<path d="${escape(d)}" fill="none"`, width=Math.max(edge.width??1.5,edge.treeConflict?2.5:0);
+    const line=`${path} stroke="${color}" stroke-width="${num(width)}" stroke-linejoin="round"${dashAttribute(edge)}`;
     const covered=overlaps.get(edge);
     if (!covered) return `${line}${markers}/>`;
     const id=`${prefix}-route-mask-${maskDefinitions.length+1}`;
@@ -215,7 +219,7 @@ function renderSVG(graph, options = {}) {
     return `${line} mask="url(#${id})"/>${markers?`${path} stroke="none" stroke-width="${num(width)}"${markers}/>`:''}`;
   };
   const sharedPaths=(graph.sharedPaths??[]).map(edge=>`<g class="arch-shared-path" data-shared-path="${escape(edge.id)}" data-shared-part="${edge.part}" data-shared-for="${escape(edge.edgeIds.join(' '))}" data-types="${escape(edge.types.join(' '))}"><title>${escape(edge.edgeIds.join(', '))}</title>${edgePath(edge)}</g>`).join('');
-  const edgePaths = sharedPaths+graph.edges.map(edge => `<g class="arch-edge" data-edge="${escape(edge.id)}"${edge.modelId ? ` data-model-id="${escape(edge.modelId)}"` : ''} data-type="${escape(edge.type)}" data-style="${edge.style}"><title>${escape(edge.labelText || edge.title || edge.type)}</title>${edgePath(edge)}</g>`).join('');
+  const edgePaths = sharedPaths+graph.edges.map(edge => `<g class="arch-edge" data-edge="${escape(edge.id)}"${edge.treeConflict?' data-tree-conflict="parent-link"':''}${edge.modelId ? ` data-model-id="${escape(edge.modelId)}"` : ''} data-type="${escape(edge.type)}" data-style="${edge.style}"><title>${escape(edge.labelText || edge.title || edge.type)}</title>${edgePath(edge)}</g>`).join('');
   const edgeLabels = graph.edges.filter(e => e.labelLines.length || e.labelIcon).map(edge => {
     const {x, y} = edge.label, offset = edge.labelTextOffset ?? {x: 0, y: 0};
     let icon = '';

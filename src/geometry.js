@@ -216,11 +216,14 @@ export function layoutView(document, viewId) {
   const draft = document.mode === 'draft';
   const showRouteStereotypes = model.config?.showRouteStereotypes;
   const projection = graph.project(definition), visible = projection.ids;
-  const { styles: stylePlan, placement: positions, routeReferences, presentation, statePlacement } = plans.get(viewId);
+  const { styles: stylePlan, placement: positions, routeReferences, presentation, statePlacement, layoutDiagnostics } = plans.get(viewId);
   const trees = presentation?.trees ?? view.trees ?? {};
   // Reuse validation for embedded views. Each layout still owns its positioned
   // cards and paths because hosts can translate and resize their local copies.
   const embedded = new Map(Object.entries(view.embeddings ?? {}).map(([id, spec]) => [id, layoutView(document, spec.view)]));
+  const previewIssues = embedded.size
+    ? [...new Set([...layoutDiagnostics,...[...embedded.values()].flatMap(child=>child.layoutDiagnostics ?? [])])]
+    : layoutDiagnostics;
   const embeddedCards = new Map();
   for (const [id, child] of embedded) {
     const group = presentation.groups.get(id);
@@ -298,6 +301,7 @@ export function layoutView(document, viewId) {
   });
   if (view.diagram?.type === 'tree') {
     const tree = layoutTree(model,profile,view,nodes,edges);
+    if (previewIssues.length) tree.layoutDiagnostics=previewIssues;
     for (const card of tree.nodes) {
       const explicit = explicitCardStyles.get(byId.get(card.id));
       if (explicit) explicitCardStyles.set(card, explicit);
@@ -510,13 +514,14 @@ export function layoutView(document, viewId) {
       result.d=polyPath(preset.points,route.curve==='rounded');
     }
     Object.assign(result,edgeLabelMetrics(edge,route,profile,modelNodes,showRouteStereotypes),routeStyle(route));
+    if (preset?.treeConflict) result.treeConflict=true;
     if (draft && inputRoute) rememberGeometry(result, {route:inputRoute,resolvedRoute:route});
     return result;
   });
   const hostById = embedded.size ? new Map(hostEdges.map(edge => [edge.id, edge])) : null;
   const routedEdges = embedded.size ? projection.edges.flatMap(edge => embeddedEdges.get(edge.id) ??
     (hostById.has(edge.id) ? [hostById.get(edge.id)] : [])) : hostEdges;
-  const sharedPaths=shareEdgePaths(routedEdges,nodes,resolvedRoutes);
+  const sharedPaths=shareEdgePaths(previewIssues.length?routedEdges.filter(edge=>!edge.treeConflict):routedEdges,nodes,resolvedRoutes);
   if ([...resolvedRoutes.values()].some(route=>route.avoidObstacles)) clearRouteLabels(routedEdges,nodes,resolvedRoutes);
   const sideOffsets=[];
   for (const edge of routedEdges) {
@@ -565,6 +570,7 @@ export function layoutView(document, viewId) {
     }
   }
   return { title: model.title, description: model.description, profile: { id: profile.id, version: profile.version }, view, nodes, edges: routedEdges,
+    ...(previewIssues.length?{layoutDiagnostics:previewIssues}:{}),
     referenceNodes,...(embeddingGroups.length?{embeddingGroups}:{}),...(sharedPaths.length?{sharedPaths}:{}),...(treeGroups.length?{treeGroups}:{}),
     bounds: { x:minX-padding, y:minY-padding, width:(maxX+padding)-(minX-padding), height:(maxY+padding)-(minY-padding) } };
 }

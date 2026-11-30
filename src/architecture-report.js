@@ -7,6 +7,7 @@ import { validatePreviewModel } from './model-validation.js';
 import { bindPreviewModel } from './parser.js';
 import { enablePreviewRecovery, isPreviewRecoveryEnabled, syntaxDiagnostics } from './syntax-recovery.js';
 import { viewSourceProvider } from './view-source.js';
+import { withLayoutNotices } from './validation-mode.js';
 
 const location = loc => loc && {line:loc.line, column:loc.column, path:loc.path};
 const diagnosticsFor = error => error.diagnostics ?? [errorDiagnostic(error)];
@@ -75,6 +76,7 @@ export function prepareArchitecture(source, options = {}) {
   function addDocumentDiagnostics(document) {
     add(document.diagnostics);
     for (const issues of document.omittedByView?.values() ?? []) add(issues.map(issue => ({...issue,omitted:true})));
+    for (const {layoutDiagnostics} of document.plans.values()) add(layoutDiagnostics);
   }
   add(syntaxDiagnostics(model).map(issue => ({...issue,omitted:true})));
   if (shared) addDocumentDiagnostics(shared);
@@ -149,7 +151,7 @@ export function prepareArchitecture(source, options = {}) {
         const fault = faults.get(id);
         throw new ArchError(fault?.message ?? `Unknown view: ${id}`);
       }
-      return layoutView(viewCatalogue ? {...document,viewCatalogue} : document,id);
+      return withLayoutNotices(layoutView(viewCatalogue ? {...document,viewCatalogue} : document,id));
     }
   };
 }
