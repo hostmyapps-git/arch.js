@@ -6,53 +6,87 @@ const packs = new Map();
 const paintDefaults = Object.freeze({ fill: 'none', stroke: 'currentColor', strokeWidth: 1.6,
   linecap: 'round', linejoin: 'round', fillRule: 'nonzero', opacity: 1, fillOpacity: 1, strokeOpacity: 1 });
 const paintKeys = Object.keys(paintDefaults);
+const iconError = message => { throw new ArchError(message, {}, 'ARCH_ICON'); };
+const packed = new WeakMap();
+const pathKeys = new Set(['d',...paintKeys]);
+const iconPackName = name => {
+  if (typeof name !== 'string' || !/^[A-Za-z_][A-Za-z0-9_-]*$/.test(name)) iconError('Invalid icon pack name');
+};
+
+function compileIcon(id, icon, pack) {
+  if (!/^[A-Za-z0-9_][A-Za-z0-9_-]*$/.test(id) || !icon) iconError(`Invalid icon: ${id}`);
+  const width = icon.width ?? pack.width ?? 24, height = icon.height ?? pack.height ?? 24;
+  if (![width, height].every(n => Number.isFinite(n) && n > 0 && n <= 4096)) iconError(`Invalid icon size: ${id}`);
+  if (!Array.isArray(icon.paths) || !icon.paths.length || icon.paths.length > 64) iconError(`Invalid paths for icon: ${id}`);
+  const paths = icon.paths.map(path => {
+    const value = typeof path === 'string' ? { d: path } : path;
+    if (!value || typeof value !== 'object' || Object.keys(value).some(key => !pathKeys.has(key)))
+      iconError(`Invalid path object: ${id}`);
+    inspectPath(value.d);
+    const paint = Object.fromEntries(paintKeys.map(key => [key, value[key] ?? paintDefaults[key]]));
+    for (const key of ['fill', 'stroke']) {
+      const color = iconPaint(paint[key]);
+      if (!color) iconError(`Invalid icon color: ${id}.${key}`);
+      paint[key] = color;
+    }
+    if (!['butt', 'round', 'square'].includes(paint.linecap) || !['miter', 'round', 'bevel'].includes(paint.linejoin) ||
+        !['nonzero', 'evenodd'].includes(paint.fillRule)) iconError(`Invalid paint style: ${id}`);
+    if (!Number.isFinite(paint.strokeWidth) || paint.strokeWidth < 0 || paint.strokeWidth > 64 ||
+        ['opacity', 'fillOpacity', 'strokeOpacity'].some(key => !Number.isFinite(paint[key]) || paint[key] < 0 || paint[key] > 1))
+      iconError(`Invalid stroke width or opacity: ${id}`);
+    return Object.freeze({ d: value.d, ...paint });
+  });
+  return Object.freeze({ width, height, paths: Object.freeze(paths) });
+}
+
 export function registerIconPack(name, pack) {
-  const error = (message) => { throw new ArchError(message, {}, 'ARCH_ICON'); };
-  if (typeof name !== 'string' || !/^[A-Za-z_][A-Za-z0-9_-]*$/.test(name)) error('Invalid icon pack name');
-  if (!pack || !pack.icons || typeof pack.icons !== 'object' || Array.isArray(pack.icons)) error('icon pack requires an icons object');
+  iconPackName(name);
+  if (!pack || !pack.icons || typeof pack.icons !== 'object' || Array.isArray(pack.icons)) iconError('icon pack requires an icons object');
   if (Object.values(pack.icons).some(icon => icon && Object.hasOwn(icon, 'body'))) {
     try { const converted = readIconify(pack); packs.set(name, converted); return; }
-    catch (cause) { error(`Iconify ${name}: ${cause.message}`); }
+    catch (cause) { iconError(`Iconify ${name}: ${cause.message}`); }
   }
   const result = new Map();
-  if (Object.keys(pack.icons).length > 20000) error('At most 20000 icons are allowed per pack');
-  for (const [id, icon] of Object.entries(pack.icons)) {
-    if (!/^[A-Za-z0-9_][A-Za-z0-9_-]*$/.test(id) || !icon) error(`Invalid icon: ${id}`);
-    const width = icon.width ?? pack.width ?? 24, height = icon.height ?? pack.height ?? 24;
-    if (![width, height].every(n => Number.isFinite(n) && n > 0 && n <= 4096)) error(`Invalid icon size: ${id}`);
-    if (!Array.isArray(icon.paths) || !icon.paths.length || icon.paths.length > 64) error(`Invalid paths for icon: ${id}`);
-    const paths = icon.paths.map(path => {
-      const value = typeof path === 'string' ? { d: path } : path;
-      if (!value || typeof value !== 'object' || Object.keys(value).some(key => !['d', ...paintKeys].includes(key)))
-        error(`Invalid path object: ${id}`);
-      inspectPath(value.d);
-      const paint = Object.fromEntries(paintKeys.map(key => [key, value[key] ?? paintDefaults[key]]));
-      for (const key of ['fill', 'stroke']) {
-        const color = iconPaint(paint[key]);
-        if (!color) error(`Invalid icon color: ${id}.${key}`);
-        paint[key] = color;
-      }
-      if (!['butt', 'round', 'square'].includes(paint.linecap) || !['miter', 'round', 'bevel'].includes(paint.linejoin) ||
-          !['nonzero', 'evenodd'].includes(paint.fillRule)) error(`Invalid paint style: ${id}`);
-      if (!Number.isFinite(paint.strokeWidth) || paint.strokeWidth < 0 || paint.strokeWidth > 64 ||
-          ['opacity', 'fillOpacity', 'strokeOpacity'].some(key => !Number.isFinite(paint[key]) || paint[key] < 0 || paint[key] > 1))
-        error(`Invalid stroke width or opacity: ${id}`);
-      return Object.freeze({ d: value.d, ...paint });
-    });
-    result.set(id, Object.freeze({ width, height, paths: Object.freeze(paths) }));
-  }
-  if (!result.size) error('icon pack is empty');
+  if (Object.keys(pack.icons).length > 20000) iconError('At most 20000 icons are allowed per pack');
+  for (const [id,icon] of Object.entries(pack.icons)) result.set(id,compileIcon(id,icon,pack));
+  if (!result.size) iconError('icon pack is empty');
   packs.set(name, result);
+}
+
+// Build-generated catalogs are validated in full when packaged. Keep their
+// compact data available synchronously and compile each icon on first use.
+export function registerPackedIconPack(name, definition) {
+  iconPackName(name);
+  if (!Array.isArray(definition?.styles) || !definition.icons || typeof definition.icons!=='object' || Array.isArray(definition.icons))
+    iconError('Invalid packed icon catalogue');
+  const cache = new Map();
+  packed.set(cache,definition);
+  packs.set(name,cache);
 }
 export function getIconPacks() { return [...packs.keys()]; }
 // Names only: help never exposes the mutable registry or icon geometry.
 export function getIconNames(pack) {
   if (!packs.has(pack)) throw new ArchError(`Unknown icon pack: ${pack}`, {}, 'ARCH_ICON');
-  return [...packs.get(pack).keys()].sort();
+  const cache=packs.get(pack), definition=packed.get(cache);
+  return (definition ? Object.keys(definition.icons) : [...cache.keys()]).sort();
 }
 export function getIcon(name, loc) {
   const [pack, id, ...rest] = String(name).split('.');
-  const result = !rest.length && packs.get(pack)?.get(id);
+  const cache = !rest.length && packs.get(pack);
+  let result = cache && cache.get(id);
+  if (!result && cache) {
+    const definition = packed.get(cache);
+    if (definition && Object.hasOwn(definition.icons,id)) {
+      const [width,height,...paths] = definition.icons[id];
+      const geometry=paths.map(([d,style])=>{
+        const paint=definition.styles[style];
+        if (!paint) iconError(`Invalid packed path style: ${id}`);
+        return {...paint,d};
+      });
+      result = compileIcon(id,{width,height,paths:geometry},definition);
+      cache.set(id,result);
+    }
+  }
   if (!result) throw new ArchError(`Unknown icon: ${name}`, loc, 'ARCH_ICON');
   return result;
 }

@@ -58,6 +58,7 @@
         <div id="studio-divider" class="studio-divider" role="separator" tabindex="0" aria-label="Resize editor and preview" aria-controls="source-panel" aria-orientation="vertical"></div>
         <section id="preview-panel" class="preview-panel" aria-label="Diagram preview">
           <div class="panel-toolbar preview-toolbar"><div class="view-picker"><span>VIEW</span><select id="view-select" aria-label="Diagram view"></select></div><div class="preview-actions"><button class="icon-button" id="toggle-theme" title="Toggle diagram theme" aria-label="Toggle diagram theme">☾</button><span class="toolbar-divider"></span><button class="icon-button" id="zoom-out" aria-label="Zoom out">−</button><button class="zoom-value" id="fit" title="Fit diagram to canvas">100%</button><button class="icon-button" id="zoom-in" aria-label="Zoom in">+</button></div></div>
+          <div id="layout-editing-controls"></div>
           <div id="canvas" class="canvas"><div id="diagram"></div></div>
           <section id="source-meta" class="source-meta" aria-label="Source translation" hidden>
             <div class="meta-toolbar"><strong id="meta-title">Source translation</strong><div><button id="meta-copy" type="button">Copy</button><button id="meta-download" type="button">Download</button></div></div>
@@ -93,7 +94,6 @@
   <div id="toast" role="status" hidden></div>
   <dialog id="architecture-dashboard" aria-label="Architecture dashboard"><div id="dashboard-content"></div></dialog>
   <script src="arch.min.js"></script>
-  <script src="icons/iconpacks.js"></script>
   <script src="profiles/profiles.js"></script>
   <script src="demo/examples.js"></script>
   <script src="demo/app.js"></script>

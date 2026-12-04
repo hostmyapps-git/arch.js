@@ -3,6 +3,48 @@ import assert from 'node:assert/strict';
 import {readFile,readdir} from 'node:fs/promises';
 import vm from 'node:vm';
 import * as arch from '../src/arch.studio.js';
+import { alternateLayout, editableItems, readLayoutEdits, withLayoutEdits } from '../src/layout-edits.js';
+
+test('visual layout options round-trip and alternate views preserve original sizing, routes and source',()=>{
+  const source=`architecture "Edit layout" {
+    model { service a "A" service b "B" relation link a -> b "Calls" }
+    view main "Main" {
+      layoutEditing true
+      place a at (0, 0) size (260, 100)
+      route link { from right color red }
+    }
+    view main_manual "Reserved" {}
+  }
+  # A trailing comment with a } stays in place`;
+  const model=arch.parse(source), graph=arch.layout(model);
+  assert.equal(arch.parse(arch.translate(source)).views[0].layoutEditing,true);
+  assert.match(arch.translate(arch.translate(source)),/layoutEditing true/);
+  assert.match(arch.validate(source.replace('true','1')).diagnostics[0].message,/layoutEditing must be true or false/);
+  assert.match(arch.validate(source.replace('layoutEditing true','layoutEditing true diagram tree')).diagnostics[0].message,/requires a connected view/);
+  const via=[{x:316,y:171}];
+  const items=editableItems(graph);
+  assert.deepEqual(readLayoutEdits({routes:{link:via}},items).routes.get('link'),{via});
+  const edits=readLayoutEdits({
+    places:{a:{x:40,y:25}},
+    routes:{link:{via,from:{side:'bottom',position:.75},to:{side:'top',position:.25}}}
+  },items);
+  const modified=arch.layout(withLayoutEdits(model,graph.view,edits));
+  const alternate=alternateLayout(model,graph.view,edits);
+  assert.equal(alternate.id,'main_manual_2');
+  const complete=arch.addLayoutView(source,alternate);
+  assert.match(alternate.dsl,/route link \{ from bottom 0\.75 to top 0\.25 via \(316, 171\) \}/);
+  assert.ok(complete.endsWith('# A trailing comment with a } stays in place'));
+  const shared=arch.layout(complete,{view:alternate.id});
+  assert.deepEqual(shared.nodes.map(({x,y,width})=>[x,y,width]),modified.nodes.map(({x,y,width})=>[x,y,width]));
+  assert.equal(shared.edges[0].d,modified.edges[0].d);
+  assert.equal(shared.edges[0].color,graph.edges[0].color);
+  const {points}=shared.edges[0], [start,first]=points, end=points.at(-1), last=points.at(-2);
+  assert.ok(first.x===start.x && first.y>start.y);
+  assert.ok(last.x===end.x && last.y<end.y);
+  assert.ok(points.some(point=>point.x===via[0].x && point.y===via[0].y));
+  assert.deepEqual(model.views[0].places.a.at,{x:0,y:0});
+  assert.equal(model.views[0].routes.link.via,undefined);
+});
 
 for(const name of ['enterprise','uaf','naf4-uaf','naf41-uaf','naf41-admbw','archimate-3.2','naf41-archimate']) {
   const profile=JSON.parse(await readFile(`profiles/${name}.json`,'utf8'));arch.registerProfile(profile.id,profile);

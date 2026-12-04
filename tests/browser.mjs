@@ -6,6 +6,123 @@ import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { cases as naf41Cases, document as naf41Document } from './fixtures/naf41/cases.mjs';
 
+async function checkVisualLayout(browser,address) {
+  const layoutPage=await browser.newPage({viewport:{width:1500,height:1000}});
+  await layoutPage.goto(new URL('/studio.html',address).href);
+  await layoutPage.locator('[data-example="visual-layout"]').click();
+  const layoutTools=layoutPage.locator('#layout-editing-controls');
+  const originalLayout=layoutTools.getByRole('button',{name:'Original',exact:true});
+  const manualLayout=layoutTools.getByRole('button',{name:'Manual',exact:true});
+  const dragged=layoutPage.locator('#diagram [data-node="events"]');
+  const path=layoutPage.locator('#diagram g[data-edge="consumes"] path').first();
+  const originalNode=await dragged.getAttribute('transform');
+  const originalPath=await path.getAttribute('d');
+  const originalSource=await layoutPage.locator('#source').inputValue();
+  assert.equal(await originalLayout.getAttribute('aria-pressed'),'true');
+  await manualLayout.click();
+  const snapToggle=layoutTools.getByRole('checkbox',{name:'Snap to grid'});
+  const grid=layoutPage.locator('#diagram [data-arch-layout-grid]');
+  assert.equal(await snapToggle.isChecked(),true);
+  assert.equal(await grid.count(),1);
+  const onGrid = value => Math.abs(value-Math.round(value/16)*16)<.001;
+  async function dragLayout(target, dx, dy) {
+    const box=await target.boundingBox(), x=box.x+box.width/2, y=box.y+box.height/2;
+    await layoutPage.mouse.move(x,y);
+    await layoutPage.mouse.down();
+    await layoutPage.mouse.move(x+dx,y+dy,{steps:5});
+    await layoutPage.mouse.up();
+  }
+  await dragLayout(dragged,45,50);
+  const manualNode=await dragged.getAttribute('transform');
+  assert.notEqual(manualNode,originalNode);
+  assert.ok(manualNode.match(/-?\d+(?:\.\d+)?/g).map(Number).every(onGrid));
+  const routed=layoutPage.locator('#diagram g[data-edge="consumes"]');
+  await routed.focus();
+  await layoutPage.keyboard.press('Enter');
+  const handle=layoutPage.locator('#diagram [data-arch-layout-waypoint]').first();
+  await handle.waitFor();
+  const automaticPath=await path.getAttribute('d');
+  await dragLayout(handle,-28,28);
+  assert.notEqual(await path.getAttribute('d'),automaticPath);
+  assert.ok(onGrid(Number(await handle.getAttribute('cx'))));
+  assert.ok(onGrid(Number(await handle.getAttribute('cy'))));
+  const sourcePort=layoutPage.locator('#diagram [data-arch-layout-port="from"]');
+  async function dragSourceToTop() {
+    const start=await sourcePort.boundingBox(), card=await dragged.boundingBox();
+    await dragLayout(sourcePort,card.x+card.width*.25-start.x-start.width/2,card.y-start.y-start.height/2);
+  }
+  await dragSourceToTop();
+  const sourceSide=layoutTools.getByLabel('Source side');
+  const sourceOffset=layoutTools.getByLabel('Source offset %');
+  assert.equal(await sourceSide.inputValue(),'top');
+  const portCenter=()=>sourcePort.evaluate(handle=>handle.x.baseVal.value+handle.width.baseVal.value/2);
+  assert.ok(onGrid(await portCenter()));
+  await snapToggle.uncheck();
+  assert.equal(await grid.count(),0);
+  await dragSourceToTop();
+  assert.ok(!onGrid(await portCenter()));
+  assert.ok(Math.abs(Number(await sourceOffset.inputValue())-25)<2);
+  await sourceOffset.fill('30');
+  await sourceOffset.press('Tab');
+  await layoutTools.getByLabel('Target side').selectOption('left');
+  const targetOffset=layoutTools.getByLabel('Target offset %');
+  await targetOffset.fill('64');
+  await targetOffset.press('Tab');
+  const manualPath=await path.getAttribute('d');
+  assert.notEqual(manualPath,automaticPath);
+  await layoutTools.getByText('Layout DSL',{exact:true}).click();
+  const suggested=layoutTools.getByLabel('Suggested layout DSL');
+  const snippet=await suggested.textContent();
+  assert.match(snippet,/extends flow/);
+  assert.match(snippet,/place events at/);
+  assert.match(snippet,/route consumes \{ from top 0\.3 to left 0\.64 via/);
+  assert.equal(await layoutPage.locator('#source').inputValue(),originalSource);
+  await originalLayout.click();
+  assert.equal(await dragged.getAttribute('transform'),originalNode);
+  assert.equal(await path.getAttribute('d'),originalPath);
+  await manualLayout.click();
+  assert.equal(await dragged.getAttribute('transform'),manualNode);
+  assert.equal(await path.getAttribute('d'),manualPath);
+  await layoutTools.getByRole('button',{name:'Add alternate view',exact:true}).click();
+  assert.equal(await layoutPage.locator('#view-select').inputValue(),'flow_manual');
+  assert.match(await layoutPage.locator('#source').inputValue(),/view flow_manual/);
+  assert.equal(await dragged.getAttribute('transform'),manualNode);
+  assert.equal(await path.getAttribute('d'),manualPath);
+  await layoutPage.reload();
+  await layoutPage.locator('[data-example="visual-layout"]').click();
+  assert.equal(await originalLayout.getAttribute('aria-pressed'),'true');
+  await manualLayout.click();
+  assert.equal(await snapToggle.isChecked(),false);
+  assert.equal(await dragged.getAttribute('transform'),manualNode);
+  assert.equal(await path.getAttribute('d'),manualPath);
+  await layoutPage.evaluate(source=>{
+    const host=document.createElement('pre'), code=document.createElement('code');
+    host.id='embedded-layout';
+    code.className='language-arch';
+    code.textContent=source;
+    host.append(code);
+    const main=document.querySelector('main');
+    main.prepend(host);
+    arch.renderAll({root:main});
+  },originalSource);
+  const embedded=layoutPage.locator('#embedded-layout');
+  await embedded.getByRole('button',{name:'Manual',exact:true}).click();
+  assert.equal(await embedded.getByRole('checkbox',{name:'Snap to grid'}).isChecked(),true);
+  const embeddedCard=embedded.locator('[data-arch-layout-move="events"]');
+  assert.equal(await embeddedCard.getAttribute('transform'),originalNode);
+  await embeddedCard.focus();
+  await layoutPage.keyboard.press('Shift+ArrowDown');
+  assert.notEqual(await embeddedCard.getAttribute('transform'),originalNode);
+  await embedded.getByRole('checkbox',{name:'Snap to grid'}).uncheck();
+  await embeddedCard.focus();
+  await layoutPage.keyboard.press('ArrowDown');
+  assert.equal(await embeddedCard.getAttribute('transform'),'translate(320 66)');
+  await embedded.getByRole('button',{name:'Original',exact:true}).click();
+  assert.equal(await embedded.locator('[data-node="events"]').getAttribute('transform'),originalNode);
+  await layoutPage.close();
+  console.log('✓ Visual layout gestures, docking sides and offsets, DSL variants, local persistence and Markdown embedding');
+}
+
 await mkdir('test-results', { recursive: true });
 const child = spawn(process.execPath, ['scripts/serve.mjs'], { env: { ...process.env, PORT: '0' }, stdio: ['ignore', 'pipe', 'pipe'] });
 let browser;
@@ -96,11 +213,24 @@ try {
   const errors = [], requests = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('request', request => requests.push(request.url()));
-  await page.goto(new URL('studio.html',address).href); await page.waitForSelector('#diagram svg');
+  let releaseCatalogue;
+  const heldCatalogue = new Promise(resolve=>{ releaseCatalogue=resolve; });
+  await page.route('**/icons/iconpacks.js',async route=>{
+    await heldCatalogue;
+    await route.continue();
+  });
+  try {
+    await page.goto(new URL('studio.html',address).href,{waitUntil:'domcontentloaded'});
+    await page.waitForSelector('#diagram svg');
+    assert.equal(await page.locator('#diagram [data-node]').count(),8);
+    assert.equal(await page.locator('.iconpack-card').count(),0);
+  } finally { releaseCatalogue(); }
+  await page.locator('.icon-gallery').scrollIntoViewIfNeeded();
+  await page.locator('.iconpack-card').first().waitFor();
+  await page.evaluate(()=>window.scrollTo(0,0));
   assert.ok(requests.some(url => new URL(url).pathname === '/arch.min.js'));
   assert.ok(requests.every(url => new URL(url).pathname !== '/arch.core.min.js'));
   assert.equal(await page.locator('#error').isVisible(), false);
-  assert.equal(await page.locator('#diagram [data-node]').count(), 8);
   assert.equal(await page.locator('#examples').getAttribute('aria-label'),'Models');
   assert.match(await page.locator('.examples-label').last().textContent(),/^MODELS /);
   const paneControls = page.getByRole('group',{name:'Pane layout'});
@@ -1445,8 +1575,11 @@ try {
     const issues=[],host=document.createElement('div');document.body.append(host);
     for(const theme of ['light','dark']) {
       const g=arch.layout(source,{view:'s7'}),svg=arch.render(host,source,{theme,view:'s7'});
-      const top=Math.min(...g.nodes.map(n=>n.y));
+      const top=Math.min(...g.nodes.map(n=>n.y),...g.edges.flatMap(edge=>edge.points.map(point=>point.y)));
       if(g.bounds.y<=0||Math.abs(top-g.bounds.y-48)>0.01)issues.push('Extended S3 retains empty origin');
+      const {points}=g.edges.find(edge=>edge.id==='specifiesInterface');
+      if(points[1].x!==points[0].x||points[1].y<=points[0].y||
+        points.at(-2).x!==points.at(-1).x||points.at(-2).y>=points.at(-1).y)issues.push('Extended S3 endpoints do not meet their ports at right angles');
       if(svg.viewBox.baseVal.y!==g.bounds.y)issues.push('SVG does not use tight bounds');
     }
     host.remove();return issues;
@@ -2726,6 +2859,9 @@ try {
   await direct.getByRole('navigation',{name:'Opened files'}).getByRole('button',{name:/^local\.arch/}).click();
   assert.equal(await direct.locator('#source').inputValue(),importedDSL);
   console.log('✓ Studio opens local DSL and JSON through the file picker and preserves existing drafts');
+
+  await checkVisualLayout(browser,address);
+
   assert.equal(await direct.evaluate(()=>{
     arch.registerIconPack('offline-raw',{icons:{sample:{body:'<circle cx="8" cy="8" r="6" fill="#ff0000"/>'}}});
     return arch.renderIconToString('offline-raw.sample').includes('fill="#ff0000"');

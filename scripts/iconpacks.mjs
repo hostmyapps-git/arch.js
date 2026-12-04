@@ -112,21 +112,37 @@ export function convertCollection(collection, source) {
   return pack;
 }
 
+function compactPack({width,height,icons}) {
+  const styles=[], ids=new Map();
+  const packed=Object.fromEntries(Object.entries(icons).map(([id,icon])=>[
+    id,[icon.width??null,icon.height??null,...icon.paths.map(({d,...style})=>{
+      const key=JSON.stringify(style);
+      if (!ids.has(key)) {
+        ids.set(key,styles.length);
+        styles.push(style);
+      }
+      return [d,ids.get(key)];
+    })]
+  ]));
+  return {width,height,styles,icons:packed};
+}
+
 export async function buildIconPacks() {
-  const lock = JSON.parse(await readFile('icons/sources.lock.json', 'utf8')), packs = [];
+  const lock = JSON.parse(await readFile('icons/sources.lock.json', 'utf8')), packs = [], definitions=[];
   for (const source of lock.packs) {
     for (const [file, expected] of [[source.file, source.sha256], [source.licenseFile, source.licenseSha256]]) {
       const data = await readFile(file);
       if (createHash('sha256').update(data).digest('hex') !== expected) throw new Error(`Checksum mismatch: ${file}`);
     }
     const pack = convertCollection(JSON.parse(await readFile(source.file, 'utf8')), source);
+    definitions.push(compactPack(pack));
     await writeFile(`icons/${source.name}.json`, JSON.stringify(pack) + '\n');
     packs.push({ name: source.name, title: source.title, count: Object.keys(pack.icons).length,
       license: source.license, file: `icons/${source.name}.json` });
   }
   const notice = '/* Bootstrap Icons: MIT; Lucide: ISC + Feather MIT; Tabler Icons: MIT. Full notices: icons/licenses/. */\n';
   const script = [notice, "'use strict';", 'if (typeof arch === "undefined") throw new Error("Load arch.js before icons/iconpacks.js");'];
-  for (const pack of packs) script.push(`arch.registerIconPack(${JSON.stringify(pack.name)}, ${await readFile(pack.file, 'utf8')});`);
+  packs.forEach((pack,index)=>script.push(`arch.registerPackedIconPack(${JSON.stringify(pack.name)}, ${JSON.stringify(definitions[index])});`));
   script.push(`window.ARCH_ICON_PACKS = ${JSON.stringify(packs)};`);
   await writeFile('icons/iconpacks.js', script.join('\n') + '\n');
   console.log('Built local iconpacks:', packs.map(pack => `${pack.name} (${pack.count})`).join(', '));

@@ -1,0 +1,15 @@
+architecture "Order notifications" {
+  model {
+    service orders "Order service"
+    queue events "Order events"
+    service notifications "Notifications"
+    relation publishes orders -> events "Publishes"
+    relation consumes events -> notifications "Triggers"
+  }
+  view flow "Order notifications" {
+    layoutEditing true
+    place orders at (0, 0)
+    place events right of orders gap 100
+    place notifications at (640, 150)
+  }
+}

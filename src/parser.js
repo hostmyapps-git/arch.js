@@ -498,7 +498,7 @@ function parseDSLDocument(source, recovery) {
         else if (key.value === 'spacing') view.spacing = typed('number').value;
         else if (key.value === 'backgroundImage') view.backgroundImage = typed('string').value;
         else if (key.value === 'backgroundColor') view.backgroundColor = text();
-        else if (key.value === 'showBackgroundImage') view.showBackgroundImage = scalar();
+        else if (['showBackgroundImage','layoutEditing'].includes(key.value)) view[key.value] = scalar();
         else if (key.value === 'propertyFields') view.propertyFields=nameList(text);
         else if (['direction', 'theme', 'viewpoint', 'represents', 'referenceDisplay', 'referenceOccurrences'].includes(key.value)) view[key.value] = word();
         else fail(`Unknown view option: ${key.value}`, key);

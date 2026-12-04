@@ -118,8 +118,43 @@ Die Laufzeit bleibt synchron. Eine große SVG-Matrix enthält weiterhin bis zu
 10.000 Zellen, und auch der Browser muss sie zeichnen. In stark vernetzten
 Viewpoints kann `through` für viele Ursprünge große Teile des Graphen erreichen.
 Sehr viele manuelle Platzierungen erhöhen die Zahl der Kollisionsprüfungen.
-Die Benchmarks unten messen Node-Laufzeit und treffen keine Aussage über
-Browser-Rasterisierung, Speicherbedarf oder Exportgröße.
+Die Node-Benchmarks unten messen die synchrone Laufzeit. Eine separate
+Chromium-Messung erfasst den Aufbau der ersten Studio-Vorschau.
+
+### Startzeit von Studio
+
+- **Profilrevisionen.** Der Build validiert jede Revision. Die generierten
+  Skripte registrieren zunächst ID, Version und eine Factory. Beim ersten
+  Zugriff kompiliert `profiles.js` die gewählte Revision samt ihren
+  Basisprofilen und ersetzt die Factory im Register durch das eingefrorene
+  Profil. Die Profil- und Versionslisten brauchen daher keine kompilierten
+  Profile. Bei mehreren Revisionen speichert der Build identische Tabellen-
+  einträge nur einmal. Die Indexfolgen pro Revision erhalten die Reihenfolge
+  der Definitionen. Die öffentliche Registrierung eigener Profile prüft
+  weiterhin sofort.
+- **Icon-Katalog.** Die ausgelieferten JSON-Pakete behalten ihr Format.
+  `iconpacks.js` speichert pro Pfad die Geometrie und einen Index in einer
+  Tabelle gemeinsamer Paint-Eigenschaften. Ein Icon-Eintrag enthält zuerst
+  Breite und Höhe. `null` übernimmt das jeweilige Paketmaß. Der Build prüft
+  alle Icons. Die Laufzeit liest die Namen direkt aus dem Katalog und
+  normalisiert einzelne Geometrien synchron beim ersten Zugriff. Eigene
+  Pakete werden weiterhin vollständig geprüft, bevor sie registriert werden.
+- **Galerie und Hilfe.** Studio rendert das Startdiagramm mit den Core-Icons.
+  Nach dem ersten Frame beobachtet es die Galerie und lädt den lokalen
+  Katalog, sobald sie in die Nähe des sichtbaren Bereichs gelangt. Braucht
+  die Vorschau vorher die Hilfe oder ein Icon aus einem Paket, wartet sie auf
+  denselben Ladevorgang. Sie wiederholt den Render nur, wenn Quelle und
+  View noch aktuell sind. Das Skript bleibt klassisch, damit es auch beim
+  Öffnen über `file://` funktioniert. Exportiertes Studio verwendet die in
+  der Datei enthaltenen Icons.
+- **Vorschau und SVG.** `renderPreview` bindet die frisch gelesene Quelle.
+  Studio wählt daraus View und Hilfezustand, dann validiert und rendert die
+  Laufzeit in einem Durchgang. Aufrufe mit editierbaren Modellen validieren
+  weiterhin den aktuellen Inhalt. Der SVG-Renderer speichert flache
+  Pfadmarkups nach Identität des eingefrorenen Icons. Iconify-Bäume mit
+  lokalen SVG-IDs werden für ihre jeweilige Einbettung serialisiert. Beim
+  Vermessen von Beziehungsbeschriftungen wird der vorbereitete Text
+  wiederverwendet, solange die Darstellung keine Referenzen ausblendet.
 
 ### Grid, Dashboard und schmale Views
 
@@ -221,3 +256,31 @@ programmgesteuerten Klicks nach einem Aufwärmblock. Die Diagrammansicht blieb
 dabei geöffnet. Das misst Ereignisbehandlung und DOM-Änderungen ohne
 Bildaufbau. Eine zusätzliche Vergleichsmessung der Pfadanalyse mit 1.600
 geraden und gerundeten Pfaden ergab 3,74 ms vorher und 1,43 ms nachher.
+
+### Erster Studio-Frame
+
+```sh
+node scripts/benchmark-browser.mjs . 4 7
+node scripts/benchmark-browser.mjs /pfad/zum/gebauten-vergleichsstand 4 7
+```
+
+Gemessen auf demselben Mac (arm64, Node v26.13.1) mit Chromium, vierfach
+gedrosselter CPU und sieben frischen Browserkontexten pro Stand. Die
+Messung öffnet `studio.html` über `file://`. Der zweite
+`requestAnimationFrame` nach Einfügen des ersten SVG dient als Näherung für
+den sichtbaren Frame. Für das Startvolumen zählen die Dateigrößen der bis zu
+diesem Frame angeforderten Skripte. Netzwerktransfer, Kompression und
+abweichende Modelle beeinflussen die Zeiten beim Hosting.
+
+| Messung | Vorher | Nachher |
+| --- | ---: | ---: |
+| Erstes SVG im DOM | 1.624,0 ms | 457,0 ms |
+| Erster Diagramm-Frame | 1.668,6 ms | 499,5 ms |
+| JavaScript bis zum ersten Frame | 9.605.730 Bytes | 1.629.839 Bytes |
+| Erster Wechsel zum NAF-Beispiel | 40,8 ms | 96,7 ms |
+
+Beim ersten Wechsel zum NAF-Beispiel fällt die Kompilierung der verwendeten
+Revision an. Die Startvorschau braucht sie nicht. Im warmen Node-Benchmark
+benötigte das Modell mit 650 Elementen, 1.600 Beziehungen und 12 Views
+24,7 ms statt 25,7 ms. Kompilierte Profile, 11.255 Icons und Aliasnamen sowie
+136 SVG-Vorschauen aus den Beispielen blieben byte-identisch.

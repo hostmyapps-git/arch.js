@@ -526,6 +526,29 @@ das Diagramm. Elementbilder werden mit `showBackgroundImage true` in der View
 oder im jeweiligen Node-Style sichtbar. Icons lassen sich separat steuern.
 [Syntax und Beispiele](HELP.md#hintergrundbilder-für-views-und-elemente)
 
+### Layout direkt im Diagramm bearbeiten
+
+`layoutEditing true` in einer Connected-View zeigt **Original** und **Manual**
+in Studio und in interaktiven Diagrammen mit `arch.min.js`, etwa Markdown-Codeblöcken,
+die die Seite mit `arch.renderAll()` lädt. Wähle eine einzelne View, ziehe in
+**Manual** eine Karte oder wähle eine Kante, um ihre Wegpunkte zu verschieben.
+Ziehe die eckigen Griffe an Quelle und Ziel auf die gewünschte Kartenseite.
+Seite und Position (0–100 %) lassen sich auch direkt eingeben. Im DSL
+erscheinen sie als `from` und `to`. Ein Doppelklick auf die Kante fügt einen
+Wegpunkt hinzu. Fokussierte Karten und Wegpunkte lassen sich auch mit den
+Pfeiltasten verschieben.
+
+**Snap to grid** ist standardmäßig aktiv. Karten, Wegpunkte und gezogene
+Andockpunkte richten sich am Raster von 16 SVG-Einheiten aus. Schalte
+**Snap to grid** für Feineinstellungen aus. Direkt eingegebene Prozentwerte
+für Andockpunkte gelten exakt.
+
+Die manuellen Anpassungen werden pro View im Browser gespeichert. Unter
+**Layout DSL** kannst du eine abgeleitete View kopieren. **Add alternate view**
+fügt sie im Studio zur DSL-Quelle hinzu. Karten in Tree-Gruppen und eingebetteten
+Views sowie Bézier- und freie SVG-Pfade werden durch ihre Quell-View gesteuert.
+[Beispiel](examples/visual-layout.arch)
+
 ## Architektur-Dashboard
 
 **Architecture dashboard** öffnet in der Beispieloberfläche den Katalog aller

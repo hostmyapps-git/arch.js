@@ -131,6 +131,60 @@ test('parallel routes separate collinear edges and orthogonal waypoints add elbo
     assert.ok(via.points[i - 1].x === via.points[i].x || via.points[i - 1].y === via.points[i].y);
 });
 
+function assertPortLegs(edge, from, to) {
+  for (const path of [edge.points, inspectPath(edge.d)]) {
+    for (const [points,side] of [[path,from],[[...path].reverse(),to]]) {
+      const [port] = points;
+      const next = points.find(point=>point.x!==port.x || point.y!==port.y);
+      assert.ok(next,edge.id);
+      assert.deepEqual([Math.sign(next.x-port.x),Math.sign(next.y-port.y)],side,edge.id);
+    }
+  }
+}
+
+test('automatic rounded and square routes leave and enter offset cards perpendicular to their ports',()=>{
+  const body=pair+' service c "C" relation offset a -> c "Offset"';
+  for (const curve of ['', 'routes { curve orthogonal }']) {
+    const right=arch.layout(source(body,`view v "V" {direction right ${curve}}`));
+    const shifted=right.edges.find(edge=>edge.id==='offset');
+    assertPortLegs(shifted,[1,0],[-1,0]);
+    assert.equal(shifted.d.includes(' Q '),!curve);
+
+    // Wide cards make the horizontal offset dominate the center delta,
+    // although the only usable gap is between the upper and lower rows.
+    const down=arch.layout(source(body,`view v "V" {direction down style a {width 900} style b,c {width 440} ${curve}}`));
+    assertPortLegs(down.edges.find(edge=>edge.id==='offset'),[0,1],[0,-1]);
+  }
+});
+
+test('automatic route legs follow explicit sides, fractional ports and parallel loops',()=>{
+  const body=pair+' relation repeat a -> b "Again" relation loop a -> a "Retry"';
+  const graph=arch.layout(source(body,`view v "V" {
+    spacing 24
+    route e {from bottom 1 to top 1/4}
+    route loop {from left to left}
+  }`));
+  assertPortLegs(graph.edges[0],[0,1],[0,-1]);
+  assertPortLegs(graph.edges[1],[1,0],[-1,0]);
+  assertPortLegs(graph.edges[2],[-1,0],[-1,0]);
+  assert.ok(new Set(graph.edges[2].points.map(({y})=>y)).size>1);
+});
+
+test('obstacle detours preserve the declared side at a corner port',()=>{
+  const graph=arch.layout(source(pair+' service c "Obstacle"',`view v "V" {
+    place a at (0,0) place b at (550,330) place c at (360,165)
+    route e {from bottom 1 to top 1/2 avoidObstacles true}
+  }`));
+  const [edge]=graph.edges;
+  assertPortLegs(edge,[0,1],[0,-1]);
+  // The uncorrected middle track would cross the obstacle at y=213.
+  const crosses=edge.points.slice(1).some((b,i)=>{
+    const a=edge.points[i];
+    return a.y===b.y && a.y>165 && a.y<261 && Math.min(a.x,b.x)<580 && Math.max(a.x,b.x)>360;
+  });
+  assert.equal(crosses,false);
+});
+
 test('straight routes keep two endpoints for parallel and reverse edges while explicit waypoints remain intact',()=>{
   const body=pair+' relation repeat a -> b "Again" relation reply b -> a "Reply"';
   for(const rules of ['routes {curve straight from right 0.4 to left 0.6}',
@@ -193,7 +247,8 @@ test('browser editions expose the intended APIs and share rendering and validati
   const results = [];
   const studioApis = ['help', 'inspectSource', 'sourceTokens', 'attachDiagnosticHelp', 'attachHelpNavigation',
     'attachDraftDetails', 'createDiagnosticHelpLink', 'architectureReport', 'renderDashboard', 'renderDashboardToHTML',
-    'renderStudioToHTML', 'restoreStudioDependencies', 'exportDiagram', 'embedSVGImages', 'renderDashboardToPortableHTML', 'createImageSession'];
+    'renderStudioToHTML', 'restoreStudioDependencies', 'exportDiagram', 'embedSVGImages', 'renderDashboardToPortableHTML', 'createImageSession',
+    'attachLayoutEditing', 'addLayoutView', 'renderPreview'];
   assert.deepEqual(Object.keys(studio).sort(), [...Object.keys(arch), ...studioApis].sort());
   for (const [file, api] of [['arch.core.min.js', arch], ['arch.min.js', studio]]) {
     const context = vm.createContext({}); vm.runInContext(await readFile(file, 'utf8'), context);

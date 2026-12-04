@@ -20,18 +20,27 @@ const accents = { person: '#64748b', system: '#4f46e5', application: '#6366f1', 
   component: '#8b5cf6', database: '#d97706', queue: '#db8b22', interface: '#0891b2',
   capability: '#9333ea', process: '#0284c7', artifact: '#64748b', node: '#475569', package: '#64748b' };
 const conflictInk = dark => dark ? '#f87171' : '#b91c1c';
+const iconPaths = new WeakMap();
 
-function iconMarkup(name, x, y, size, loc, scope = `arch-icon-${++iconSerial}`) {
-  const icon = getIcon(name, loc), scale = size / Math.max(icon.width, icon.height);
-  return `<g data-icon="${escape(name)}" transform="translate(${num(x)} ${num(y)}) scale(${num(scale)})">${icon.tree ? iconifyMarkup(icon, scope) : icon.paths.map(p =>
-    `<path d="${escape(p.d)}" fill="${p.fill}" stroke="${p.stroke}" stroke-width="${p.strokeWidth}" stroke-linecap="${p.linecap}" stroke-linejoin="${p.linejoin}" fill-rule="${p.fillRule}" opacity="${p.opacity}" fill-opacity="${p.fillOpacity}" stroke-opacity="${p.strokeOpacity}"/>`).join('')}</g>`;
+function iconMarkup(icon, name, x, y, size, scope) {
+  const scale = size / Math.max(icon.width, icon.height);
+  let geometry;
+  if (icon.tree) geometry=iconifyMarkup(icon,scope);
+  else {
+    geometry=iconPaths.get(icon);
+    if (geometry===undefined) {
+      geometry=icon.paths.map(p=>`<path d="${escape(p.d)}" fill="${p.fill}" stroke="${p.stroke}" stroke-width="${p.strokeWidth}" stroke-linecap="${p.linecap}" stroke-linejoin="${p.linejoin}" fill-rule="${p.fillRule}" opacity="${p.opacity}" fill-opacity="${p.fillOpacity}" stroke-opacity="${p.strokeOpacity}"/>`).join('');
+      iconPaths.set(icon,geometry);
+    }
+  }
+  return `<g data-icon="${escape(name)}" transform="translate(${num(x)} ${num(y)}) scale(${num(scale)})">${geometry}</g>`;
 }
 
 export function renderIconToString(name, { size = 24, title = name, idPrefix = `arch-icon-${++iconSerial}` } = {}) {
   if (!Number.isFinite(size) || size <= 0 || size > 512) throw new ArchError('icon size must be greater than 0 and at most 512');
   if (typeof idPrefix !== 'string' || !/^[A-Za-z_][A-Za-z0-9_-]*$/.test(idPrefix)) throw new ArchError('Invalid idPrefix');
   const icon = getIcon(name), longest = Math.max(icon.width, icon.height);
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${icon.width} ${icon.height}" width="${num(size * icon.width / longest)}" height="${num(size * icon.height / longest)}" role="img" aria-label="${escape(title)}"><title>${escape(title)}</title>${iconMarkup(name, 0, 0, longest, undefined, idPrefix)}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${icon.width} ${icon.height}" width="${num(size * icon.width / longest)}" height="${num(size * icon.height / longest)}" role="img" aria-label="${escape(title)}"><title>${escape(title)}</title>${iconMarkup(icon, name, 0, 0, longest, idPrefix)}</svg>`;
 }
 
 function linesMarkup(lines, x, y, size, color, weight = 400, lineHeight = 17, anchor = 'start') {
@@ -71,7 +80,7 @@ function nodeMarkup(node, palette, prefix, backdrop = palette.bg, iconScope = pr
       const width=icon.width*scale,height=icon.height*scale;
       const x=node.iconPosition==='left'?16:node.iconPosition==='right'?w-16-width:(w-width)/2;
       const y=node.iconPosition==='top'?16:node.iconPosition==='bottom'?h-16-height:(h-height)/2;
-      logo=`<g color="${accent}">${iconMarkup(iconName,x,y,Math.max(width,height),node.loc,`${iconScope}-${node.id}-logo`)}</g>`;
+      logo=`<g color="${accent}">${iconMarkup(icon,iconName,x,y,Math.max(width,height),`${iconScope}-${node.id}-logo`)}</g>`;
     }
     return `<g class="arch-node" ${attrs} data-display="logo" tabindex="0" role="group" aria-label="${escape(`${node.title}, ${node.type}`)}">${title}
       <g filter="url(#${prefix}-shadow)"><rect ${cardRect} rx="13" fill="${palette.card}"${fillOpacity} stroke="${palette.border}"/></g>${background(`<rect ${cardRect} rx="13"/>`)}${logo}${outline}</g>`;
@@ -80,7 +89,7 @@ function nodeMarkup(node, palette, prefix, backdrop = palette.bg, iconScope = pr
   let nodeIcon='';
   if(node.showIcon!==false) {
     const shapeIcon=getIcon(iconName,node.loc),glyphSize=node.container?22:17,glyphScale=glyphSize/Math.max(shapeIcon.width,shapeIcon.height);
-    nodeIcon=iconMarkup(iconName,iconBox.x+(iconBox.size-shapeIcon.width*glyphScale)/2,iconBox.y+(iconBox.size-shapeIcon.height*glyphScale)/2,glyphSize,node.loc,`${iconScope}-${node.id}-icon`);
+    nodeIcon=iconMarkup(shapeIcon,iconName,iconBox.x+(iconBox.size-shapeIcon.width*glyphScale)/2,iconBox.y+(iconBox.size-shapeIcon.height*glyphScale)/2,glyphSize,`${iconScope}-${node.id}-icon`);
   }
   const propertyMarkup=()=>node.propertyRows?.length?`<g data-node-properties="true"><path d="M20 ${num(node.textStyle.propertyDividerY)} H${num(w-20)}" stroke="${palette.border}"/>${node.propertyRows.map(row=>`<g data-property="${escape(row.key)}"><title>${escape(row.full)}</title>${linesMarkup(row.lines,20,row.y,node.textStyle.description,palette.text,400,node.textStyle.descriptionLeading)}</g>`).join('')}</g>`:'';
   if (node.container) {
@@ -112,12 +121,21 @@ function nodeMarkup(node, palette, prefix, backdrop = palette.bg, iconScope = pr
       fold = `<path d="M${num(w - 23)} 1 V23 H${num(w - 1)}" fill="none" stroke="${palette.border}"/>`;
       break;
   }
-  const extras = {
-    system: `<rect x="5" y="5" width="${num(w - 10)}" height="${num(h - 10)}" rx="9" fill="none" stroke="${palette.border}" opacity=".65"/>`,
-    component: `<path d="M${num(w - 22)} 18h12v8h-12ZM${num(w - 22)} 31h12v8h-12Z" fill="${palette.card}"${fillOpacity} stroke="${accent}"/>`,
-    queue: `<path d="M${num(w - 17)} 14V${num(h - 14)}M${num(w - 12)} 14V${num(h - 14)}" stroke="${accent}" opacity=".35"/>`,
-    node: `<circle cx="${num(w - 18)}" cy="22" r="3" fill="${accent}"/>`,
-  }[node.template] ?? '';
+  let extras='';
+  switch (node.template) {
+    case 'system':
+      extras=`<rect x="5" y="5" width="${num(w - 10)}" height="${num(h - 10)}" rx="9" fill="none" stroke="${palette.border}" opacity=".65"/>`;
+      break;
+    case 'component':
+      extras=`<path d="M${num(w - 22)} 18h12v8h-12ZM${num(w - 22)} 31h12v8h-12Z" fill="${palette.card}"${fillOpacity} stroke="${accent}"/>`;
+      break;
+    case 'queue':
+      extras=`<path d="M${num(w - 17)} 14V${num(h - 14)}M${num(w - 12)} 14V${num(h - 14)}" stroke="${accent}" opacity=".35"/>`;
+      break;
+    case 'node':
+      extras=`<circle cx="${num(w - 18)}" cy="22" r="3" fill="${accent}"/>`;
+      break;
+  }
   const fonts=node.textStyle;
   const image=background(shape(''));
   const badge=node.badgeLines.length?`<text data-node-badge="true" x="${num(fonts.badgeX)}" y="${num(fonts.badgeY)}" fill="${accent}" font-size="${num(fonts.badge)}" font-weight="650"><title>${escape(node.badgeText)}</title>${node.badgeLines.map(line=>`<tspan x="${num(fonts.badgeX)}" dy="0">${escape(line)}</tspan>`).join('')}</text>`:'';
@@ -226,7 +244,7 @@ function renderSVG(graph, options = {}) {
     if (edge.labelIcon) {
       const box = edge.labelIconBox, shape = getIcon(edge.labelIcon, edge.labelIconLoc), scale = box.size / Math.max(shape.width, shape.height);
       const ix = x + box.x + (box.size - shape.width * scale) / 2, iy = y + box.y + (box.size - shape.height * scale) / 2;
-      icon = `<g class="arch-edge-label-icon" aria-hidden="true" color="${palette.muted}">${iconMarkup(edge.labelIcon,ix,iy,box.size,edge.labelIconLoc,`${prefix}-edge-${edge.id}-icon`)}</g>`;
+      icon = `<g class="arch-edge-label-icon" aria-hidden="true" color="${palette.muted}">${iconMarkup(shape,edge.labelIcon,ix,iy,box.size,`${prefix}-edge-${edge.id}-icon`)}</g>`;
     }
     const position = edge.labelIcon ? ` data-icon-position="${edge.labelIconPosition}" aria-label="${escape(edge.labelText || edge.title || edge.type)}"` : '';
     const text = edge.labelLines.length ? linesMarkup(edge.labelLines,x+offset.x,y+offset.y-(edge.labelLines.length-1)*7.5+3.5,11,palette.muted,450,15,'middle') : '';

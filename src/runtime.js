@@ -91,6 +91,15 @@ export function createRuntime({
     return { graph, svg: renderGraph(graph, options) };
   }
 
+  // The Studio decides the active view and help history after binding the
+  // source. Keep that decision inside the same validation/render operation.
+  function renderPreview(source, bindOptions, select) {
+    const model = bindPreviewModel(source,bindOptions,true);
+    const {model:active = model,options = bindOptions} = select(model);
+    const graph = layoutPreview(active,options,true);
+    return {model,graph,svg:renderGraph(graph,options)};
+  }
+
   function render(target, sourceOrModel, options = {}) {
     const element = typeof target === 'string' ? globalThis.document?.querySelector(target) : target;
     if (!element || typeof element.replaceChildren !== 'function') throw new ArchError('A valid DOM target element is required');
@@ -109,7 +118,7 @@ export function createRuntime({
     const template = element.ownerDocument.createElement('template');
     template.innerHTML = svg;
     element.replaceChildren(template.content.firstElementChild);
-    attachDiagram?.(element, graph, options);
+    attachDiagram?.(element, graph, options, model, svg);
     return element.firstElementChild;
   }
 
@@ -157,5 +166,5 @@ export function createRuntime({
     flush(); return html.join('\n');
   }
 
-  return { layout, validate, renderGraph, renderToString, renderDiagram, render, renderAll, renderMarkdown };
+  return { layout, validate, renderGraph, renderToString, renderDiagram, renderPreview, render, renderAll, renderMarkdown };
 }

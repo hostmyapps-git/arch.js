@@ -7,7 +7,8 @@ import { canonicalType } from './profiles.js';
 import { groupByParent } from './graph-index.js';
 import { layoutDiagram } from './diagrams.js';
 import { relationshipLabel, relationshipReferences } from './relationship-labels.js';
-import { DEFAULT_CURVE, routingOptions, sidePort } from './routing-options.js';
+import { DEFAULT_CURVE, fixedPort, routingOptions } from './routing-options.js';
+import { connectPorts, connectWaypoints } from './orthogonal-routing.js';
 import { pathSamples, labelOnPath, shiftLabelAcrossPath, attachReferenceNodes } from './reference-nodes.js';
 import { layoutMeta } from './meta.js';
 import { normalizeColor } from './colors.js';
@@ -95,18 +96,43 @@ function arrange(items, edges, direction, spacing, places, nodesById) {
   }
 }
 
-function port(box, side, other) {
-  let position = 0.5;
-  if (side && typeof side === 'object') {
-    if (!Object.hasOwn(side, 'side')) return side;
-    position = side.position; side = side.side;
-  }
-  if (!side || side === 'auto') {
+function port(box, placement, other, orthogonal) {
+  if (!placement || placement === 'auto') {
     const dx = other.x + other.width / 2 - box.x - box.width / 2;
     const dy = other.y + other.height / 2 - box.y - box.height / 2;
-    side = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'right' : 'left') : (dy >= 0 ? 'bottom' : 'top');
+    let horizontal = Math.abs(dx) >= Math.abs(dy);
+    if (orthogonal) {
+      // When only one axis separates the cards, dock on that axis even if
+      // the centers are farther apart on the other one.
+      const gapX = dx >= 0 ? other.x-box.x-box.width : box.x-other.x-other.width;
+      const gapY = dy >= 0 ? other.y-box.y-box.height : box.y-other.y-other.height;
+      if ((gapX > 0) !== (gapY > 0)) horizontal = gapX > 0;
+    }
+    placement = horizontal ? (dx >= 0 ? 'right' : 'left') : (dy >= 0 ? 'bottom' : 'top');
   }
-  return sidePort(box,side,position);
+  return fixedPort(box,placement);
+}
+
+function leavesPort(points, {at,direction}, step) {
+  if (!direction) return true;
+  for (let i=step===1 ? 1 : points.length-2; i>=0 && i<points.length; i+=step) {
+    const dx=points[i].x-at.x, dy=points[i].y-at.y;
+    if (dx || dy) return direction[0] ? !dy && dx*direction[0]>0 : !dx && dy*direction[1]>0;
+  }
+  return false;
+}
+
+const isSidePort = placement => typeof placement==='string' ? placement!=='auto' : Boolean(placement?.side);
+
+function connectAutomaticPorts(start,end,source,target,parallel) {
+  if (source===target && start.at.x===end.at.x && start.at.y===end.at.y && start.direction) {
+    // Both ends can use the same side and position. Leave and return
+    // through the common port with a visible loop outside the card.
+    const [dx,dy]=start.direction, {x,y}=start.at, reach=48+parallel*24;
+    const offset=(along,across)=>({x:x+dx*along-dy*across,y:y+dy*along+dx*across});
+    return [start.at,offset(reach,0),offset(reach,reach),offset(reach/2,reach),offset(reach/2,0),end.at];
+  }
+  return connectPorts(start,end,source===target ? [source] : [source,target]);
 }
 
 function middle(points) {
@@ -124,46 +150,60 @@ function middle(points) {
 
 function routeEdge(edge, source, target, route, parallel, cards) {
   const curve = route.curve ?? DEFAULT_CURVE;
-  let a = port(source, route.from, target), b = port(target, route.to, source), points = [a], d;
+  const orthogonal = curve==='rounded'||curve==='orthogonal';
+  const automatic = route.path===undefined && !route.via && orthogonal;
+  const loop = source.id===target.id && route.path===undefined && !route.via;
+  const start = port(source,loop ? route.from ?? 'right' : route.from,target,automatic);
+  const end = port(target,loop ? route.to ?? 'top' : route.to,source,automatic);
+  const a = start.at, b = end.at;
+  let points = [a], d;
   if (route.path !== undefined) {
     const pathPoints = inspectPath(route.path, route.loc);
     return { ...edge, d: route.path, points: pathPoints, label: route.label ?? middle([a, b]) };
   }
   if (route.via) points.push(...route.via);
-  else if (source.id === target.id) {
-    a = port(source, route.from ?? 'right', target); b = port(target, route.to ?? 'top', source);
+  else if (loop) {
     const reach = 48 + parallel * 24;
     points = [a, { x: a.x + reach, y: a.y }, { x: a.x + reach, y: source.y - reach }, { x: b.x, y: source.y - reach }];
   } else if (curve !== 'straight') {
-    const shift = parallel * 22;
-    if (Math.abs(b.x - a.x) >= Math.abs(b.y - a.y)) {
-      const x = (a.x + b.x) / 2 + shift;
+    const horizontal = automatic && start.direction ? start.direction[0]!==0 :
+      Math.abs(b.x-a.x)>=Math.abs(b.y-a.y);
+    const gap = Math.abs(horizontal ? b.x-a.x : b.y-a.y);
+    const shift = parallel*22, bendShift = automatic ? Math.min(shift,gap/3) : shift;
+    const portGap = automatic ? Math.min(24,gap/3) : 24;
+    if (horizontal) {
+      const x = (a.x + b.x) / 2 + bendShift;
       if (parallel && a.y === b.y) {
-        const stub = Math.sign(b.x - a.x || 1) * 24;
+        const stub = Math.sign(b.x - a.x || 1) * portGap;
         points.push({ x: a.x + stub, y: a.y }, { x: a.x + stub, y: a.y + shift },
           { x: b.x - stub, y: b.y + shift }, { x: b.x - stub, y: b.y });
       } else points.push({ x, y: a.y }, { x, y: b.y });
     } else {
-      const y = (a.y + b.y) / 2 + shift;
+      const y = (a.y + b.y) / 2 + bendShift;
       if (parallel && a.x === b.x) {
-        const stub = Math.sign(b.y - a.y || 1) * 24;
+        const stub = Math.sign(b.y - a.y || 1) * portGap;
         points.push({ x: a.x, y: a.y + stub }, { x: a.x + shift, y: a.y + stub },
           { x: b.x + shift, y: b.y - stub }, { x: b.x, y: b.y - stub });
       } else points.push({ x: a.x, y }, { x: b.x, y });
     }
   }
   points.push(b);
-  if (route.via && ['orthogonal', 'rounded'].includes(curve)) {
-    const orthogonal = [points[0]];
+  if (route.via && orthogonal) {
+    const segments = [points[0]];
     for (const next of points.slice(1)) {
-      const previous = orthogonal.at(-1);
-      if (previous.x !== next.x && previous.y !== next.y) orthogonal.push({ x: next.x, y: previous.y });
-      orthogonal.push(next);
+      const previous = segments.at(-1);
+      if (previous.x !== next.x && previous.y !== next.y) segments.push({ x: next.x, y: previous.y });
+      segments.push(next);
     }
-    points = orthogonal;
+    points = segments;
+    if (edge.id && route.via.length &&
+      (isSidePort(route.from) && !leavesPort(points,start,1) || isSidePort(route.to) && !leavesPort(points,end,-1)))
+      points=connectWaypoints(start,end,route.via,[source],[target]);
   }
-  if (cards && route.avoidObstacles && !route.via && source!==target && source.id!==target.id && ['rounded','orthogonal'].includes(curve))
-    points=detourAroundCards(points,source,target,cards)??points;
+  if (automatic && (!leavesPort(points,start,1) || !leavesPort(points,end,-1)))
+    points=connectAutomaticPorts(start,end,source,target,parallel);
+  if (automatic && cards && route.avoidObstacles && source.id!==target.id)
+    points=detourAroundCards(points,start,end,cards)??points;
   if (curve === 'bezier' && source.id !== target.id) {
     const controls = route.via ?? points.slice(1, 3);
     d = cubicPath(a,controls[0],controls[1],b);
@@ -187,8 +227,9 @@ function treeGroupRoute(view,id,options) {
 function edgeLabelMetrics(edge,route,profile,modelNodes,showRouteStereotypes) {
   const result={},labelHidden=route.label==='none';
   result.labelHidden=labelHidden;result.labelExplicit=route.label!==undefined;
-  const omit=edge.referenceDisplay==='nodes'?new Set(edge.referenceItems.map(item=>`${item.attribute}\0${item.modelId??item.id}`)):new Set();
-  const displayText=relationshipLabel(edge,profile.relationTypes[edge.type],modelNodes,omit);
+  const omit=edge.referenceDisplay==='nodes'&&edge.referenceItems.length
+    ? new Set(edge.referenceItems.map(item=>`${item.attribute}\0${item.modelId??item.id}`)) : undefined;
+  const displayText=omit ? relationshipLabel(edge,profile.relationTypes[edge.type],modelNodes,omit) : edge.labelText;
   result.labelLines=labelHidden||route.showLabel===false?[]:wrap(displayText,displayText===edge.title?160:200,11);
   if (!labelHidden && (route.showStereotype ?? showRouteStereotypes))
     result.labelLines.unshift(...wrap(`«${edge.type}»`,200,11));
@@ -514,6 +555,8 @@ export function layoutView(document, viewId) {
       result.d=polyPath(preset.points,route.curve==='rounded');
     }
     Object.assign(result,edgeLabelMetrics(edge,route,profile,modelNodes,showRouteStereotypes),routeStyle(route));
+    if (view.layoutEditing && route.path===undefined && route.curve!=='bezier')
+      result.editableRoute = {waypoints:route.via,from:route.from?.side??route.from,to:route.to?.side??route.to};
     if (preset?.treeConflict) result.treeConflict=true;
     if (draft && inputRoute) rememberGeometry(result, {route:inputRoute,resolvedRoute:route});
     return result;

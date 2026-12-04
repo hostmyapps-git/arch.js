@@ -112,6 +112,10 @@ export function validateModel(model, options = {}, profile, {partialModel, recov
     if(validateMetaView(view)) continue;
     validateBackgroundImage(view.backgroundImage, view.loc);
     if (view.showBackgroundImage !== undefined && typeof view.showBackgroundImage !== 'boolean') fail('showBackgroundImage must be true or false', view.loc);
+    if (view.layoutEditing !== undefined && typeof view.layoutEditing !== 'boolean')
+      fail('layoutEditing must be true or false',{...view.loc,help:'@help views'});
+    if (view.layoutEditing && (view.diagram?.type ?? 'connected') !== 'connected')
+      fail('layoutEditing requires a connected view',{...view.loc,help:'@help views'});
     if (view.referenceDisplay !== undefined && !['labels', 'nodes', 'both'].includes(view.referenceDisplay)) fail('referenceDisplay must be labels, nodes or both', view.loc);
     if (view.referenceOccurrences !== undefined && !['shared', 'perEdge'].includes(view.referenceOccurrences)) fail('referenceOccurrences must be shared or perEdge', view.loc);
     if (!Number.isFinite(view.spacing) || view.spacing < 24 || view.spacing > 400) fail('spacing must be between 24 and 400', view.loc);

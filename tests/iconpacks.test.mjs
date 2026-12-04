@@ -2,10 +2,24 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { registerIconPack, renderIconToString, parse, renderToString } from '../src/arch.js';
+import { registerIconPack, registerPackedIconPack, renderIconToString, parse, renderToString } from '../src/arch.js';
+import { getIcon, getIconNames } from '../src/icons.js';
 import { convertBody, convertCollection } from '../scripts/iconpacks.mjs';
 
 const lock = JSON.parse(await readFile('icons/sources.lock.json', 'utf8'));
+
+test('packed icons are discoverable before their paths are decoded', () => {
+  const path = {d:'M0 0h24v24H0Z',fill:'currentColor',stroke:'none',opacity:.5};
+  registerIconPack('expanded',{width:32,icons:{sample:{height:20,paths:[path]}}});
+  registerPackedIconPack('packed-fixture',{width:32,styles:[
+    {fill:path.fill,stroke:path.stroke,opacity:path.opacity},
+  ],icons:{sample:[null,20,[path.d,0]],invalid:[null,null,['invalid',0]]}});
+  assert.deepEqual(getIconNames('packed-fixture'),['invalid','sample']);
+  const icon = getIcon('packed-fixture.sample');
+  assert.deepEqual(icon,getIcon('expanded.sample'));
+  assert.equal(getIcon('packed-fixture.sample'),icon);
+  assert.throws(() => getIcon('packed-fixture.invalid'));
+});
 
 test('all downloaded packs and licenses match pinned checksums; every icon and alias survives conversion', async () => {
   for (const source of lock.packs) {

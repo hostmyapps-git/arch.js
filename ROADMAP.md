@@ -194,7 +194,7 @@ oder NAF-Konformitätsimplementierung.
 | Hoch | Weniger Kantenkreuzungen, Ports und Labelkollisionen | Größere Architekturansichten bleiben ohne manuelle Wegpunkte lesbar. |
 | Hoch | Layout-Strategien pro Package und Ansicht | Raster-, Baum- und Layer-Layouts gezielt kombinieren. |
 | Mittel | Pan, Elementfokus und Suche zusätzlich zum vorhandenen Zoom/Fit | Größere Modelle bequem erkunden, navigieren und durchsuchen. |
-| Mittel | Drag-and-drop mit Rückschreiben in die View | Verschieben erzeugt reproduzierbare `place`-/`route`-Anweisungen. |
+| Mittel | Visuelle Layoutbearbeitung erweitern | Einzelne Connected-Views unterstützen mit `layoutEditing true` Karten, Wegpunkte und abgeleitete DSL-Views. Weitere Layoutbereiche und Ports bleiben offen. |
 | Mittel | Konfigurierbare Templates und Design-Tokens | Eigene Organisationstemplates definieren, ohne Renderer-Code zu ändern. |
 
 ## Eigenständige Visualisierungen und Diagrammtypen

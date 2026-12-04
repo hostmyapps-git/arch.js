@@ -8,13 +8,9 @@ function enters(a,b,box) {
     : a.y>box.y && a.y<box.y+box.height && Math.min(a.x,b.x)<box.x+box.width && Math.max(a.x,b.x)>box.x;
 }
 
-function stub(point,box) {
-  const middle = {x:box.x+box.width/2,y:box.y+box.height/2};
-  const nx = (point.x-middle.x)/box.width, ny = (point.y-middle.y)/box.height;
-  const distance = 16;
-  return Math.abs(nx) >= Math.abs(ny)
-    ? {x:point.x+Math.sign(nx)*distance,y:point.y}
-    : {x:point.x,y:point.y+Math.sign(ny)*distance};
+function stub({at,direction}) {
+  if (!direction) return at;
+  return {x:at.x+direction[0]*16,y:at.y+direction[1]*16};
 }
 
 const padding = 14;
@@ -24,10 +20,11 @@ const inflate = box => ({
 
 // Try progressively wider channels at card boundaries. The original ports
 // stay fixed, and manual points/paths are handled before this heuristic.
-export function detourAroundCards(points,source,target,cards) {
+export function detourAroundCards(points,from,to,cards) {
+  const {bounds:source,at:start}=from, {bounds:target,at:end}=to;
   const mask = cards.filter(box => box!==source && box!==target && !box.container && !box.referenceOnly).map(inflate);
   if (!points.slice(1).some((point,i) => mask.some(box => enters(points[i],point,box)))) return;
-  const start=points[0], end=points.at(-1), a=stub(start,source), b=stub(end,target);
+  const a=stub(from), b=stub(to);
   if (mask.some(box => enters(start,a,box)||enters(b,end,box))) return;
   const obstacles = [...mask,source,target];
   let best, bestCost = Infinity;

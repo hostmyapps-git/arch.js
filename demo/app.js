@@ -8,6 +8,8 @@
   const divider = $('studio-divider'), paneButtons = [...document.querySelectorAll('[data-studio-pane]')];
   const stackedPanes = matchMedia('(max-width:620px)');
   const workspace = window.ARCH_STUDIO_WORKSPACE;
+  const waitForIconCatalogue = Symbol();
+  let iconCatalogue, iconCatalogueFailed = false;
   const html = text => text.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const configuredViews = '@configured';
   const metaView = '@meta';
@@ -15,7 +17,7 @@
   const sourceIsJSON = () => /^[\s\uFEFF]*[\[{]/.test(source.value);
   let viewOverride = false;
   let configuredDashboardShown = false;
-  let currentExample, model, viewId, theme, profileOverride, zoom = 1, bounds, debounce, toastTimeout, lastSvg;
+  let currentExample, model, visibleModel, viewId, theme, profileOverride, zoom = 1, bounds, debounce, toastTimeout, lastSvg;
   const drafts = new Map();
   const documents = new Map();
   const imageSessions = new WeakMap();
@@ -235,27 +237,29 @@
   });
   function render(resetFit = false) {
     clearTimeout(debounce);
-    if(viewId===metaView){renderMeta();return;}
+    if(viewId===metaView){arch.attachLayoutEditing(diagram);renderMeta();return;}
     canvas.hidden = false; $('source-meta').hidden = true;
     $('preview-kind').textContent = 'INLINE SVG';
     $('toggle-theme').disabled = $('zoom-in').disabled = $('zoom-out').disabled = $('fit').disabled = false;
     const started = performance.now();
     try {
-      const next = arch.parsePreview(source.value, profileOverride ? { profile: profileOverride } : {});
-      if (next.kind!=='help' || helpSession?.source!==source.value || helpSession?.profile!==profileOverride) helpSession=undefined;
-      const active = helpSession ? {...next,help:{topic:helpSession.graph.topic,parameters:helpSession.graph.parameters}} : next;
-      const explicit = viewOverride && next.views.some(view => view.id === viewId);
-      const selected = explicit ? viewId : next.kind !== 'help' && next.config?.views !== undefined ? configuredViews : next.views[0].id;
-      const options = {theme, helpBaseURL:location.href};
-      if (selected !== configuredViews) options.view = selected;
-      if (active.kind==='help') {
-        options.helpHistory=helpSession?.graph.history;
-      }
-      const { graph, svg } = arch.renderDiagram(active, options);
+      let active, explicit, selected;
+      const options = {theme, helpBaseURL:location.href,...(profileOverride ? {profile:profileOverride} : {})};
+      const { model:next,graph,svg } = arch.renderPreview(source.value,options,parsed=>{
+        if (parsed.kind==='help' && !window.ARCH_ICON_PACKS && !iconCatalogueFailed) throw waitForIconCatalogue;
+        if (parsed.kind!=='help' || helpSession?.source!==source.value || helpSession?.profile!==profileOverride) helpSession=undefined;
+        active = helpSession ? {...parsed,help:{topic:helpSession.graph.topic,parameters:helpSession.graph.parameters}} : parsed;
+        explicit = viewOverride && parsed.views.some(view => view.id === viewId);
+        selected = explicit ? viewId : parsed.kind !== 'help' && parsed.config?.views !== undefined ? configuredViews : parsed.views[0].id;
+        if (selected !== configuredViews) options.view = selected;
+        if (active.kind==='help') options.helpHistory=helpSession?.graph.history;
+        return {model:active,options};
+      });
       const sourceErrors = graph.syntaxDiagnostics?.length ?? 0;
       const layoutErrors = graph.layoutDiagnostics?.length ?? 0;
       // Only commit UI state after the complete render succeeds.
       model = next; viewId = selected; viewOverride = explicit; bounds = graph.bounds; lastSvg = svg;
+      visibleModel = next;
       $('profile-info').innerHTML = '<span class="live-dot"></span>';
       $('profile-info').append(document.createTextNode(`${model.profile.id} · ${model.profile.version}`));
       imageSession().mount(diagram,undefined,svg);
@@ -274,6 +278,34 @@
         arch.attachDiagnosticHelp(diagram, graph, options);
         arch.attachDraftDetails(diagram.firstElementChild, graph, options);
       }
+      const originalSource=source.value, selectedExample=currentExample;
+      arch.attachLayoutEditing(diagram,active,options,{
+        original:{graph,svg},
+        controls:$('layout-editing-controls'),
+        scope:currentExample.notesKey ?? currentExample.id,
+        paint:preview=>{
+          visibleModel=preview.model ?? model;
+          bounds=preview.graph.bounds;
+          lastSvg=preview.svg;
+          imageSession().mount(diagram,undefined,preview.svg);
+          arch.attachDiagnosticHelp(diagram,preview.graph,options);
+          arch.attachDraftDetails(diagram.firstElementChild,preview.graph,options);
+          setZoom(zoom);
+        },
+        save:sourceIsJSON() ? undefined : alternate=>{
+          if (source.value!==originalSource || currentExample!==selectedExample) {
+            render(true);
+            toast('Source changed. Review the layout before adding it.');
+            return;
+          }
+          source.value=arch.addLayoutView(source.value,alternate);
+          source.dispatchEvent(new Event('input'));
+          viewId=alternate.id;
+          viewOverride=true;
+          render(true);
+          toast('Added the alternate view.');
+        }
+      });
       updateViews();
       const view = graph.view, activeTheme = theme ?? view.theme;
       canvas.classList.toggle('dark', activeTheme === 'dark');
@@ -302,6 +334,14 @@
       if (wantsDashboard && !configuredDashboardShown) openDashboard();
       configuredDashboardShown = wantsDashboard;
     } catch (error) {
+      if (!workspace && !window.ARCH_ICON_PACKS && !iconCatalogueFailed &&
+          (error===waitForIconCatalogue || error.code==='ARCH_ICON')) {
+        $('render-status').textContent='Loading icon catalogue…';
+        const pendingSource=source.value, pendingView=viewId;
+        const retry=()=>{if (source.value===pendingSource && viewId===pendingView) render(resetFit);};
+        loadIconCatalogue().then(retry,retry);
+        return;
+      }
       const panel = $('error');
       const helpOptions = {format:sourceIsJSON() ? 'json' : 'dsl', theme, helpBaseURL:location.href};
       panel.replaceChildren();
@@ -403,21 +443,36 @@
     document.querySelector('.brand').href = '#source';
   }
   $('profile-select').addEventListener('change', () => { profileOverride = $('profile-select').value || undefined; render(true); });
-  const samples = {
-    bootstrap: ['person','window','database','cloud','shield-lock','diagram-3'],
-    lucide: ['user','app-window','database','cloud','shield-check','network'],
-    tabler: ['user','app-window','database','cloud','shield-lock','topology-star'],
-  };
-  for (const pack of ARCH_ICON_PACKS) {
-    const card = document.createElement('article'); card.className = `iconpack-card iconpack-${pack.name}`;
-    const figures = samples[pack.name].map(id => {
-      const name = `${pack.name}.${id}`;
-      return `<figure title="${html(name)}">${arch.renderIconToString(name, { size: 30 })}<figcaption>${html(id)}</figcaption></figure>`;
-    }).join('');
-    card.innerHTML = `<div class="iconpack-title"><h3>${html(pack.title)}</h3><span>${pack.count.toLocaleString('en-US')} icons</span></div><div class="iconpack-samples">${figures}</div><div class="iconpack-footer"><code>icon ${html(pack.name)}.cloud</code><a href="${html(pack.file)}" download>JSON ↓</a></div>`;
-    $('iconpack-cards').append(card);
+  function showIconGallery() {
+    const samples = {
+      bootstrap: ['person','window','database','cloud','shield-lock','diagram-3'],
+      lucide: ['user','app-window','database','cloud','shield-check','network'],
+      tabler: ['user','app-window','database','cloud','shield-lock','topology-star'],
+    };
+    for (const pack of ARCH_ICON_PACKS) {
+      const card = document.createElement('article'); card.className = `iconpack-card iconpack-${pack.name}`;
+      const figures = samples[pack.name].map(id => {
+        const name = `${pack.name}.${id}`;
+        return `<figure title="${html(name)}">${arch.renderIconToString(name, { size: 30 })}<figcaption>${html(id)}</figcaption></figure>`;
+      }).join('');
+      card.innerHTML = `<div class="iconpack-title"><h3>${html(pack.title)}</h3><span>${pack.count.toLocaleString('en-US')} icons</span></div><div class="iconpack-samples">${figures}</div><div class="iconpack-footer"><code>icon ${html(pack.name)}.cloud</code><a href="${html(pack.file)}" download>JSON ↓</a></div>`;
+      $('iconpack-cards').append(card);
+    }
+    $('iconpack-summary').textContent = `${ARCH_ICON_PACKS.reduce((sum, pack) => sum + pack.count, 0).toLocaleString('en-US')} icons and aliases, available locally. Use pack.name in your model.`;
   }
-  $('iconpack-summary').textContent = `${ARCH_ICON_PACKS.reduce((sum, pack) => sum + pack.count, 0).toLocaleString('en-US')} icons and aliases, available locally. Use pack.name in your model.`;
+  function loadIconCatalogue() {
+    return iconCatalogue ??= new Promise((resolve,reject)=>{
+      const script=document.createElement('script');
+      script.src='icons/iconpacks.js'; // A classic script also loads when Studio is opened via file://.
+      script.onload=resolve;
+      script.onerror=()=>reject(new Error('Could not load the bundled icon catalogue'));
+      document.head.append(script);
+    }).then(showIconGallery).catch(error=>{
+      iconCatalogueFailed=true;
+      $('iconpack-summary').textContent=error.message;
+      throw error;
+    });
+  }
   $('show-icon-example').addEventListener('click', () => {
     selectExample(ARCH_EXAMPLES.find(example => example.id === 'iconpacks'));
     document.querySelector('.studio').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'start' });
@@ -473,7 +528,7 @@
         const content = await imageSession().run(assets => renderHTML(input,{...options,...assets}));
         download(content,'text/html;charset=utf-8',format==='studio'?'studio.html':'html');
       } else {
-        const input = model;
+        const input = visibleModel;
         const file = await imageSession().run(assets => arch.exportDiagram(input,format,{...options,...assets}));
         download(file.data,file.mimeType,format,file.name);
       }
@@ -531,8 +586,22 @@
   new ResizeObserver(() => { if (bounds) fit(); }).observe(canvas);
   const helpQuery=new URL(location.href).searchParams.get('help');
   const landing=helpQuery===null ? ARCH_EXAMPLES[0] : ARCH_EXAMPLES.find(example=>example.id==='help');
-  selectExample(landing);
-  if(helpQuery!==null) {
+  if (!workspace) {
+    // Keep an off-screen gallery out of startup and early interactions.
+    // The preview can request the same catalogue directly for help or icons.
+    const galleryObserver=new IntersectionObserver(([entry])=>{
+      if (!entry.isIntersecting) return;
+      galleryObserver.disconnect();
+      loadIconCatalogue().catch(()=>{});
+    },{rootMargin:'240px'});
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{
+      galleryObserver.observe(document.querySelector('.icon-gallery'));
+    }));
+  }
+  if (helpQuery===null) {
+    selectExample(landing);
+  } else {
+    selectExample(landing);
     source.value=`@help ${helpQuery}`;
     highlight(); render(true);
   }

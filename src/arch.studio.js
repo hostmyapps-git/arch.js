@@ -17,6 +17,7 @@ import { canExportStudio, downloadFile, downloadHTML, exportRevision, htmlJSON, 
 import { diagramFile, svgImageEmbedder } from './diagram-export/index.js';
 import { createImageSession } from './image-session.js';
 import { preferLocalImages } from './portable-images.js';
+import { attachLayoutEditor } from './layout-editor.js';
 export * from './arch.js';
 export { help } from './help.js';
 export { inspectSource } from './source.js';
@@ -25,6 +26,7 @@ export { attachDraftDetails } from './draft-details.js';
 export { attachDiagnosticHelp, attachHelpNavigation } from './help-navigation.js';
 export { createDiagnosticHelpLink } from './diagnostic-help.js';
 export { createImageSession };
+export { addLayoutView } from './layout-edits.js';
 
 const runtime = createRuntime({
   layoutHelp, renderHelp:helpSVG, renderDashboard, rememberDraftDetails,
@@ -32,15 +34,27 @@ const runtime = createRuntime({
     const { profile } = helpContent(model, options);
     return { valid: true, profile: { id: profile.id, version: profile.version }, diagnostics: [] };
   },
-  attachDiagram(element, graph, options) {
-    const svg = element.firstElementChild;
-    if (graph.kind === 'help') attachHelpNavigation(svg, graph, options);
+  attachDiagram(element, graph, options, model, markup) {
+    if (graph.kind === 'help') {
+      attachLayoutEditor(element);
+      attachHelpNavigation(element.firstElementChild, graph, options);
+    }
     else {
-      if (options.imageSession || options.loadImage || options.baseURL !== undefined || element.closest('[data-arch-image-base]')) {
-        (options.imageSession ?? createImageSession(element,options)).mount(element);
-      }
-      attachDiagnosticHelp(element, graph, options);
-      attachDraftDetails(svg, graph, options);
+      const needsImages = graph.view.layoutEditing || options.loadImage || options.baseURL !== undefined || element.closest('[data-arch-image-base]');
+      const images = options.imageSession ?? (needsImages ? createImageSession(element,options) : undefined);
+      const inspect = preview => {
+        attachDiagnosticHelp(element,preview,options);
+        attachDraftDetails(element.firstElementChild,preview,options);
+      };
+      images?.mount(element);
+      inspect(graph);
+      attachLayoutEditing(element,model,options,{
+        original:{graph,svg:markup},
+        paint:preview=>{
+          images.mount(element,undefined,preview.svg);
+          inspect(preview.graph);
+        }
+      });
     }
   },
   attachError(target, error, { theme, helpBaseURL }) {
@@ -48,7 +62,11 @@ const runtime = createRuntime({
   }
 });
 const { renderGraph } = runtime;
-export const { layout, validate, renderToString, renderDiagram, render, renderAll, renderMarkdown } = runtime;
+export const { layout, validate, renderToString, renderDiagram, renderPreview, render, renderAll, renderMarkdown } = runtime;
+
+export function attachLayoutEditing(container, model, options, {original, ...settings} = {}) {
+  attachLayoutEditor(container,model,original,{...settings,render:edited=>({...renderDiagram(edited,options),model:edited})});
+}
 
 export async function exportDiagram(sourceOrModel, format, options = {}) {
   return diagramFile(layout(sourceOrModel,options),format,renderGraph,options);
@@ -89,6 +107,7 @@ export function renderDashboard(target, sourceOrModel, options = {}) {
     renderView:id=>renderGraph(layout(id),{theme:options.theme})});
   const css = element.ownerDocument.createElement('style');
   css.textContent = dashboardStyle;
+  attachLayoutEditor(element);
   element.replaceChildren(css,page);
   return report;
 }

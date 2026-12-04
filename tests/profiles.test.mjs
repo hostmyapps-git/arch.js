@@ -61,6 +61,24 @@ test('profiles register atomically, return detached data, and parsed models reta
   assert.equal(arch.layout(JSON.parse(JSON.stringify(model))).nodes[0].template, 'person');
 });
 
+test('generated profile revisions stay lazy until the selected revision is used', () => {
+  const id = 'generated-profile';
+  const loaded = [];
+  for (const version of ['1','2']) arch.registerProfileRevision(id,version,() => {
+    loaded.push(version);
+    return {...profile(id),version};
+  });
+  assert.ok(arch.getProfiles().includes(id));
+  assert.deepEqual(arch.getProfileVersions(id),['1','2']);
+  assert.deepEqual(loaded,[]);
+  assert.equal(arch.getProfile(id+'@1').version,'1');
+  assert.deepEqual(loaded,['1']);
+  assert.equal(arch.getProfile(id).version,'2');
+  assert.equal(arch.getProfile(id+'@2').version,'2');
+  assert.deepEqual(loaded,['1','2']);
+  assert.throws(() => arch.registerProfile(id,{...profile(id),version:'2',title:'Conflict'}),/different contents/);
+});
+
 test('typed attributes, inherited requirements, enum values and numeric/text boundaries are enforced', () => {
   const p = profile();
   assert.equal(arch.validate(document(pair, view), { profile: p }).valid, true);

@@ -5,7 +5,7 @@ import { matches } from './profiles.js';
 import { DEFAULT_CURVE, fixedPort } from './routing-options.js';
 import { cubicPath, polyPath } from './svg-path.js';
 import { textLength, wrap } from './text-layout.js';
-import { connectPorts, connectWaypoints } from './activity-routing.js';
+import { connectPorts, connectWaypoints } from './orthogonal-routing.js';
 import { resolveVia, routingReferences } from './via.js';
 
 const transitionRule = (edge, profile) => profile.relationTypes[edge.type ?? profile.defaultRelation];

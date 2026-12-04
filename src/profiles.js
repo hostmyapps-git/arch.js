@@ -15,6 +15,7 @@ const registry = new Map();
 const revisions = new Map();
 const lockedRevisions = new Set();
 const compiledProfiles = new WeakSet();
+const profileFactories = new WeakMap();
 const typeAncestry = new WeakMap();
 const idPattern = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
 const reservedTypes = new Set(['relation', 'model', 'view', 'config', 'architecture']);
@@ -108,7 +109,21 @@ function attributes(value = {}, label) {
 const bases = rule => typeof rule?.extends === 'string' ? [rule.extends] : rule?.extends ?? [];
 // Alias entries are resolved lookup views, never additional inheritance nodes.
 export const canonicalType = (name, definitions) => definitions[name]?.aliasOf ?? name;
-const registered = selection => revisions.get(selection) ?? registry.get(selection);
+function registered(selection) {
+  const entry=revisions.get(selection) ?? registry.get(selection);
+  const factory=entry && profileFactories.get(entry);
+  if (!factory) return entry;
+  if (factory.running) fail(`Cyclic base profile: ${selection}`);
+  factory.running=true;
+  try {
+    const definition=factory.load();
+    if (definition.id!==entry.id || definition.version!==entry.version) fail(`Invalid generated profile revision: ${selection}`);
+    const profile=compileProfile(definition,entry.id);
+    revisions.set(`${entry.id}@${entry.version}`,profile);
+    if (registry.get(entry.id)===entry) registry.set(entry.id,profile);
+    return profile;
+  } finally { factory.running=false; }
+}
 export function getProfileVersions(name) {
   if (!registry.has(name)) fail(`Unknown profile: ${name}`);
   return [...revisions.values()].filter(p => p.id === name).map(p => p.version);
@@ -203,8 +218,8 @@ export function compileProfile(definition, fallbackId) {
   keys(definition, ['id', ...documentationKeys, 'version', 'extends', 'aliases', 'mappings', 'nodeTypes', 'relationTypes', 'viewpoints', 'viewpointGrid', 'diagrams', 'styleGroups', 'defaultRelation', 'requireViewpoint'], 'Profile');
   const id = definition.id ?? fallbackId;
   identifier(id, 'Profile ID');
-  if (definition.extends !== undefined && (typeof definition.extends !== 'string' || !registered(definition.extends))) fail(`Unknown base profile: ${definition.extends}`);
-  const base = definition.extends ? registered(definition.extends) : undefined;
+  const base = typeof definition.extends==='string' ? registered(definition.extends) : undefined;
+  if (definition.extends !== undefined && !base) fail(`Unknown base profile: ${definition.extends}`);
   for (const key of ['title', 'version']) if (definition[key] !== undefined && typeof definition[key] !== 'string') fail(`Profile.${key} must be a string`);
   if (definition.version !== undefined && !/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(definition.version)) fail('Profile.version must be an identifier-like version without @ or whitespace');
   if (definition.requireViewpoint !== undefined && typeof definition.requireViewpoint !== 'boolean') fail('requireViewpoint must be boolean');
@@ -553,13 +568,33 @@ export function registerProfile(name, definition) {
   identifier(name, 'Profile name');
   if (definition?.id !== undefined && definition.id !== name) fail('Profile name and profile ID must match');
   const profile = compileProfile(definition, name);
-  const key = `${name}@${profile.version}`, previous = revisions.get(key);
+  const key = `${name}@${profile.version}`, previous = registered(key);
   if (previous && (definition.version !== undefined || lockedRevisions.has(key)) && JSON.stringify(stable(previous)) !== JSON.stringify(stable(profile))) fail(`Profile revision already registered with different contents: ${key}`);
   // Unversioned registrations retain the existing replace-by-ID API behavior.
   revisions.set(key, profile);
   if (definition.version !== undefined) lockedRevisions.add(key);
   registry.set(name, profile);
   return copy(profile);
+}
+
+// The build validates each revision eagerly. The browser only needs its
+// identity until a document uses it or requests its help page.
+export function registerProfileRevision(id, version, load) {
+  identifier(id, 'Profile name');
+  if (typeof version!=='string' || !/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(version) || typeof load!=='function')
+    fail('Expected a profile revision version and factory');
+  const key=`${id}@${version}`;
+  if (revisions.has(key)) {
+    const definition=load();
+    if (definition?.id!==id || definition.version!==version) fail(`Invalid generated profile revision: ${key}`);
+    registerProfile(id,definition);
+    return;
+  }
+  const entry={id,version};
+  profileFactories.set(entry,{load});
+  revisions.set(key,entry);
+  lockedRevisions.add(key);
+  registry.set(id,entry);
 }
 export function getProfiles() { return [...registry.keys()]; }
 export const isCurrentProfile = profile => registry.get(profile.id) === profile;
@@ -579,8 +614,9 @@ export function resolveProfile(model, options = {}) {
   if (selection === undefined) selection = model.config?.profile;
   if (selection !== undefined) {
     if (typeof selection === 'string') {
-      if (!registered(selection)) throw new ArchError(`Unknown profile: ${selection}`, model.config?.loc, 'ARCH_PROFILE');
-      return registered(selection);
+      const profile=registered(selection);
+      if (!profile) throw new ArchError(`Unknown profile: ${selection}`, model.config?.loc, 'ARCH_PROFILE');
+      return profile;
     }
     return compileProfile(selection, 'parameter');
   }
